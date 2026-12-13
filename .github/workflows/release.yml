@@ -2,9 +2,11 @@ name: Release
 
 # Neues Release: Tag pushen, z. B.  git tag v1.2.0 && git push origin v1.2.0
 # Die Mod lädt das neueste Release beim nächsten Spielstart automatisch herunter.
+# "Run workflow" auf GitHub baut nur (zum Testen) und veröffentlicht nichts.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -13,17 +15,28 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
       - name: Bauen
         run: |
           chmod +x gradlew
-          ./gradlew build -Pversion="${GITHUB_REF_NAME#v}" --no-daemon
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            ./gradlew build -Pversion="${GITHUB_REF_NAME#v}" --no-daemon
+          else
+            ./gradlew build --no-daemon
+          fi
       - name: Release erstellen
-        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
         with:
           files: build/libs/anti-azb-*.jar
           generate_release_notes: true
+      - name: Jar als Artefakt (nur Test-Läufe)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: anti-azb-test
+          path: build/libs/anti-azb-*.jar
