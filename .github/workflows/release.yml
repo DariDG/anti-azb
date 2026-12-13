@@ -1,0 +1,29 @@
+name: Release
+
+# Neues Release: Tag pushen, z. B.  git tag v1.2.0 && git push origin v1.2.0
+# Die Mod lädt das neueste Release beim nächsten Spielstart automatisch herunter.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Bauen
+        run: |
+          chmod +x gradlew
+          ./gradlew build -Pversion="${GITHUB_REF_NAME#v}" --no-daemon
+      - name: Release erstellen
+        uses: softprops/action-gh-release@v2
+        with:
+          files: build/libs/anti-azb-*.jar
+          generate_release_notes: true
