@@ -68,6 +68,8 @@ public final class AzbServer {
 		String uebersichtKategorie = "";
 		String uebersichtKanal = "";
 		String uebersichtNachricht = "";
+		/** Discord-Rolle "Anti AZB": darf die Befehle benutzen und sieht alle Spieler-Kanäle. */
+		String rolleId = "";
 	}
 
 	static final class Spieler {
