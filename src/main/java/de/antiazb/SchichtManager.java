@@ -66,6 +66,8 @@ public final class SchichtManager {
 	private static Map<Item, Integer> invVorher;
 
 	private static boolean menuOeffnen;
+	/** Zeitpunkt, an dem der Bot nach /trennen abgeschaltet wird (0 = nicht geplant). */
+	private static long trennenUm;
 	private static int panelTicks;
 
 	private record Platzierung(BlockPos[] orte, BlockState[] vorher, Block block, int ablauf) {}
@@ -83,14 +85,16 @@ public final class SchichtManager {
 
 		// Lohn, Hauptserver oder erlaubte Items wurden direkt in der Datei geändert?
 		String stand = stand();
-		if (statistik.gemeldeterStand != null && !statistik.gemeldeterStand.equals(stand)) {
+		// Nur vergleichen, wenn der alte Stand schon im aktuellen Format ist (sonst Fehlalarm nach Updates).
+		if (statistik.gemeldeterStand != null && statistik.gemeldeterStand.startsWith("v2|") && !statistik.gemeldeterStand.equals(stand)) {
 			an(Discord.nachricht("🚩 Einstellungen außerhalb der Mod geändert",
 					"Bei **" + spieler() + "** wurde die Config-Datei von Hand bearbeitet.", Discord.ROT)
-					.feld("Vorher", kurz(statistik.gemeldeterStand), false)
-					.feld("Jetzt", kurz(stand), false), Hook.HAUPT);
+					.feld("Vorher", kurz(statistik.gemeldeterStand.substring(3)), false)
+					.feld("Jetzt", kurz(stand.substring(3)), false), Hook.HAUPT);
 		}
 		standMerken();
 		DiscordBot.befehleSetzen(SchichtManager::fernbefehl);
+		DiscordBot.laden();
 		DiscordBot.starten(cfg.botToken, cfg.guildId);
 
 		// Spiel ist mit laufender Schicht abgestürzt -> ab dem letzten Lebenszeichen pausieren.
@@ -144,7 +148,7 @@ public final class SchichtManager {
 		Discord.Nachricht n = Discord.nachricht("🟢 Schicht gestartet",
 				"**" + spieler() + "** hat um **" + Zeit.uhrzeit(jetzt) + "** angefangen.", Discord.GRUEN)
 				.feld("Server", anzeigeServer(aktuellerServer), true);
-		if (cfg.stundenlohn > 0) n.feld("Stundenlohn", euro(cfg.stundenlohn), true);
+		if (cfg.stundenlohn > 0) n.feld("Stundenlohn", geld(cfg.stundenlohn), true);
 		an(n, Hook.HAUPT);
 
 		LocalPlayer p = Minecraft.getInstance().player;
@@ -236,7 +240,7 @@ public final class SchichtManager {
 		if (p != null) inventarBericht(p, "bei Feierabend");
 
 		chat("Schicht beendet. Netto: " + Zeit.dauer(netto) + " (" + prozent + " % produktiv)"
-				+ (cfg.stundenlohn > 0 ? " · Auszahlung: " + euro(lohn[2]) : "") + ".", ChatFormatting.AQUA);
+				+ (cfg.stundenlohn > 0 ? " · Auszahlung: " + geld(lohn[2]) : "") + ".", ChatFormatting.AQUA);
 		Discord.Nachricht n = Discord.nachricht("🔵 Schicht beendet",
 				"**" + spieler() + "** hat um **" + Zeit.uhrzeit(jetzt) + "** Feierabend gemacht.", Discord.BLAU)
 				.feld("Zeitraum", Zeit.uhrzeit(s.start) + " – " + Zeit.uhrzeit(jetzt), true)
@@ -250,9 +254,9 @@ public final class SchichtManager {
 		n.feld("Verwarnungen", s.verwarnungen + " in dieser Schicht · " + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + " offen", true)
 				.feld("Verdächtige Items", s.verdaechtigeFlags + "× geflaggt", true);
 		if (cfg.stundenlohn > 0) {
-			n.feld("Verdienst", euro(lohn[0]) + " (" + euro(cfg.stundenlohn) + "/h)", true)
-					.feld("Abzug", s.abzugStunden + " h · " + euro(lohn[1]), true)
-					.feld("Auszahlung", "**" + euro(lohn[2]) + "**", true);
+			n.feld("Verdienst", geld(lohn[0]) + " (" + geld(cfg.stundenlohn) + "/h)", true)
+					.feld("Abzug", s.abzugStunden + " h · " + geld(lohn[1]), true)
+					.feld("Auszahlung", "**" + geld(lohn[2]) + "**", true);
 		}
 		n.feld("Heute gesamt", Zeit.dauer(summeAb(heuteStart())), true)
 				.feld("Diese Woche", Zeit.dauer(summeAb(wocheStart())), true);
@@ -274,7 +278,7 @@ public final class SchichtManager {
 		chat("Gestartet: " + Zeit.uhrzeit(s.start) + " · Gesamt: " + Zeit.dauer(jetzt - s.start), ChatFormatting.WHITE);
 		chat("Netto: " + Zeit.dauer(netto(jetzt)) + " · Pausen: " + Zeit.dauer(pausenGesamt(jetzt))
 				+ " · AFK: " + Zeit.dauer(afkGesamt(jetzt)), ChatFormatting.WHITE);
-		if (cfg.stundenlohn > 0) chat("Verdienst bisher: " + euro(lohn(netto(jetzt), s.abzugStunden)[2]), ChatFormatting.WHITE);
+		if (cfg.stundenlohn > 0) chat("Verdienst bisher: " + geld(lohn(netto(jetzt), s.abzugStunden)[2]), ChatFormatting.WHITE);
 		chat("Verwarnungen: " + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + " · Mehr im Menü: /antiazb", ChatFormatting.GRAY);
 	}
 
@@ -297,6 +301,7 @@ public final class SchichtManager {
 	// ================================================================== Einstellungs-Befehle
 
 	public static void webhookSetzen(Hook h, String url) {
+		if (gesperrtMelden()) return;
 		url = url.trim();
 		if (!Discord.istGueltig(url)) {
 			chat("Das ist keine gültige Discord-Webhook-URL.", ChatFormatting.RED);
@@ -323,37 +328,40 @@ public final class SchichtManager {
 	}
 
 	public static void webhookEntfernen(Hook h) {
+		if (gesperrtMelden()) return;
 		cfg.setUrl(h, "");
 		Speicher.speichern(CONFIG, cfg);
 		chat(h.anzeige + " entfernt.", ChatFormatting.GRAY);
 	}
 
 	public static void lohnSetzen(double neu) {
+		if (gesperrtMelden()) return;
 		lohnSetzen(neu, null);
 	}
 
 	/** {@code admin} = Name des Discord-Admins oder null, wenn der Spieler selbst ändert. */
 	public static String lohnSetzen(double neu, String admin) {
-		neu = Math.round(neu * 100) / 100.0;
+		neu = Math.round(neu * 1_000_000) / 1_000_000.0;
 		double alt = cfg.stundenlohn;
 		if (alt == neu) {
-			chat("Der Stundenlohn ist schon " + euro(neu) + ".", ChatFormatting.GRAY);
-			return "Der Stundenlohn ist schon " + euro(neu) + ".";
+			chat("Der Stundenlohn ist schon " + geld(neu) + ".", ChatFormatting.GRAY);
+			return "Der Stundenlohn ist schon " + geld(neu) + ".";
 		}
 		cfg.stundenlohn = neu;
 		Speicher.speichern(CONFIG, cfg);
 		standMerken();
-		chat("Stundenlohn: " + euro(neu) + (admin != null ? " (geändert von Admin " + admin + ")" : ""), ChatFormatting.GREEN);
+		chat("Stundenlohn: " + geld(neu) + (admin != null ? " (geändert von Admin " + admin + ")" : ""), ChatFormatting.GREEN);
 		an(Discord.nachricht(admin != null ? "🛠️ Stundenlohn vom Admin geändert" : "🚩 Stundenlohn geändert",
-				"**" + wer(admin) + "** hat den Stundenlohn von **" + euro(alt) + "** auf **" + euro(neu) + "** geändert.",
+				"**" + wer(admin) + "** hat den Stundenlohn von **" + geld(alt) + "** auf **" + geld(neu) + "** geändert.",
 				admin != null ? Discord.BLAU : Discord.ORANGE)
-				.feld("Änderung", (neu > alt ? "+" : "") + euro(neu - alt), true)
+				.feld("Änderung", (neu > alt ? "+" : "") + geld(neu - alt), true)
 				.feld("Schicht", s == null ? "keine aktiv" : zustand(), true), Hook.HAUPT);
 		panelAktualisieren();
-		return "Stundenlohn: " + euro(alt) + " → " + euro(neu);
+		return "Stundenlohn: " + geld(alt) + " → " + geld(neu);
 	}
 
 	public static void hauptServerSetzen(String eingabe) {
+		if (gesperrtMelden()) return;
 		hauptServerSetzen(eingabe, null);
 	}
 
@@ -384,6 +392,7 @@ public final class SchichtManager {
 	}
 
 	public static void itemErlauben(Item item, boolean erlauben) {
+		if (gesperrtMelden()) return;
 		itemErlauben(item, erlauben, null);
 	}
 
@@ -412,6 +421,7 @@ public final class SchichtManager {
 	}
 
 	public static void handErlauben(boolean erlauben) {
+		if (gesperrtMelden()) return;
 		LocalPlayer p = Minecraft.getInstance().player;
 		if (p == null || p.getMainHandItem().isEmpty()) {
 			chat("Nimm das Item in die Hand.", ChatFormatting.RED);
@@ -426,24 +436,28 @@ public final class SchichtManager {
 	}
 
 	public static void afkGrenze(int sek) {
+		if (gesperrtMelden()) return;
 		cfg.afkSekunden = sek;
 		Speicher.speichern(CONFIG, cfg);
 		chat("AFK ab jetzt nach " + sek + " s ohne Bewegung.", ChatFormatting.GREEN);
 	}
 
 	public static void erinnerung(int min) {
+		if (gesperrtMelden()) return;
 		cfg.pausenErinnerungMinuten = min;
 		Speicher.speichern(CONFIG, cfg);
 		chat(min > 0 ? "Pausen-Erinnerung alle " + min + " min." : "Pausen-Erinnerung aus.", ChatFormatting.GREEN);
 	}
 
 	public static void blockIntervall(int sek) {
+		if (gesperrtMelden()) return;
 		cfg.blockBerichtSekunden = sek;
 		Speicher.speichern(CONFIG, cfg);
 		chat("Block-Bericht alle " + sek + " s.", ChatFormatting.GREEN);
 	}
 
 	public static void inventarIntervall(int min) {
+		if (gesperrtMelden()) return;
 		cfg.inventarBerichtMinuten = min;
 		Speicher.speichern(CONFIG, cfg);
 		chat(min > 0 ? "Inventar-Bericht alle " + min + " min." : "Inventar-Bericht nur bei Start, Stop und Flags.", ChatFormatting.GREEN);
@@ -469,6 +483,14 @@ public final class SchichtManager {
 		}
 		if (p != null && istHaupt(aktuellerServer)) letzteHauptPos = position(p);
 		if (++panelTicks % 600 == 0) panelAktualisieren();
+		if (trennenUm > 0 && jetzt() >= trennenUm) {
+			trennenUm = 0;
+			DiscordBot.entkoppeln();
+			cfg.botToken = "";
+			cfg.guildId = "";
+			Speicher.speichern(CONFIG, cfg);
+			chat("Der Discord-Bot wurde von einem Admin getrennt. Du kannst die Optionen wieder selbst einstellen.", ChatFormatting.YELLOW);
+		}
 
 		if (s == null) return;
 		long jetzt = jetzt();
@@ -617,7 +639,7 @@ public final class SchichtManager {
 			chat("⚠ " + WARNUNGEN_BIS_ABZUG + " Verwarnungen: 1 Stunde Lohn wird abgezogen!", ChatFormatting.DARK_RED);
 			an(Discord.nachricht("💸 Lohnabzug: 1 Stunde",
 					WARNUNGEN_BIS_ABZUG + " Verwarnungen erreicht. **" + spieler() + "** wird 1 Stunde Lohn abgezogen"
-							+ (cfg.stundenlohn > 0 ? " (**" + euro(cfg.stundenlohn) + "**)." : " (kein Stundenlohn eingetragen)."), Discord.ROT)
+							+ (cfg.stundenlohn > 0 ? " (**" + geld(cfg.stundenlohn) + "**)." : " (kein Stundenlohn eingetragen)."), Discord.ROT)
 					.feld("Abzug in dieser Schicht", s.abzugStunden + " h", true)
 					.feld("Abzug insgesamt", statistik.abzugStundenGesamt + " h", true), Hook.HAUPT);
 		}
@@ -827,7 +849,7 @@ public final class SchichtManager {
 		return ohnePause > 0 ? (int) Math.round(100.0 * netto(jetzt) / ohnePause) : 100;
 	}
 
-	/** [Verdienst, Abzug, Auszahlung] in Euro. */
+	/** [Verdienst, Abzug, Auszahlung] in Millionen. */
 	public static double[] lohn(long nettoMs, int abzugStunden) {
 		double brutto = nettoMs / 3_600_000.0 * cfg.stundenlohn;
 		double abzug = abzugStunden * cfg.stundenlohn;
@@ -854,8 +876,44 @@ public final class SchichtManager {
 				.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
 	}
 
-	public static String euro(double betrag) {
-		return String.format(Locale.GERMANY, "%.2f €", betrag);
+	/** Beträge werden in Millionen gespeichert. Anzeige: "1,5 Mio" oder unter 1 Mio "250.000". */
+	public static String geld(double mio) {
+		if (Math.abs(mio) >= 1) {
+			String s = String.format(Locale.GERMANY, "%,.2f", mio);
+			s = s.replaceAll("0+$", "").replaceAll(",$", "");
+			return s + " Mio";
+		}
+		return String.format(Locale.GERMANY, "%,.0f", mio * 1_000_000);
+	}
+
+	/**
+	 * Liest einen Betrag in Millionen: "1,5", "1.5", "1,5 Mio", "1,5m", "250k", "1.500.000" oder "1500000".
+	 * Eine Zahl ohne Einheit ab 100.000 gilt als voller Betrag. Gibt -1 zurück, wenn ungültig.
+	 */
+	public static double parseMio(String text) {
+		String t = text.trim().toLowerCase(Locale.ROOT).replace(" ", "").replace("$", "");
+		double faktor = 1;
+		boolean einheit = false;
+		if (t.endsWith("mio")) {
+			t = t.substring(0, t.length() - 3);
+			einheit = true;
+		} else if (t.endsWith("m")) {
+			t = t.substring(0, t.length() - 1);
+			einheit = true;
+		} else if (t.endsWith("k")) {
+			t = t.substring(0, t.length() - 1);
+			faktor = 0.001;
+			einheit = true;
+		}
+		if (t.matches("\\d{1,3}(\\.\\d{3})+(,\\d+)?")) t = t.replace(".", "");
+		t = t.replace(',', '.');
+		try {
+			double v = Double.parseDouble(t) * faktor;
+			if (!einheit && v >= 100_000) v /= 1_000_000;
+			return v >= 0 && Double.isFinite(v) ? v : -1;
+		} catch (NumberFormatException e) {
+			return -1;
+		}
 	}
 
 	public static String erlaubteNamen() {
@@ -923,18 +981,23 @@ public final class SchichtManager {
 				yield "Verwarnung gegeben (" + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + ").";
 			}
 			case "lohn" -> {
-				try {
-					double euro = Double.parseDouble(o.getOrDefault("euro", "").replace(',', '.'));
-					yield euro < 0 || euro > 10000 ? "Ungültiger Betrag." : lohnSetzen(euro, admin);
-				} catch (NumberFormatException e) {
-					yield "Ungültiger Betrag.";
-				}
+				double mio = parseMio(o.getOrDefault("mio", ""));
+				yield mio < 0 || mio > 100_000 ? "Ungültiger Betrag. Beispiel: 1,5 (= 1,5 Mio pro Stunde)" : lohnSetzen(mio, admin);
 			}
 			case "erlauben", "verbieten" -> {
 				Item item = Inventar.itemAusId(o.getOrDefault("item", "").trim().toLowerCase(Locale.ROOT));
 				yield item == null ? "Unbekannte Item-ID. Beispiel: minecraft:oak_planks" : itemErlauben(item, befehl.equals("erlauben"), admin);
 			}
 			case "hauptserver" -> hauptServerSetzen(o.getOrDefault("adresse", ""), admin);
+			case "einstellungen" -> einstellungenPerDiscord(o, admin);
+			case "erlaubt" -> "**Immer erlaubt:** Rüstung, Waffen, Werkzeug, Speere, Essen, Tränke, Pfeile, Enderperlen, Wind Charges, Totems, Schild, Elytra\n"
+					+ "**Zusätzlich erlaubt (" + cfg.erlaubteItems.size() + "):** " + kurz(erlaubteNamen());
+			case "trennen" -> {
+				an(Discord.nachricht("🔌 Bot getrennt", "**Admin " + admin + "** hat den Bot von **" + spieler()
+						+ "** getrennt. Der Spieler kann die Optionen jetzt wieder selbst einstellen.", Discord.ORANGE), Hook.HAUPT);
+				trennenUm = jetzt() + 3000; // erst nach der Antwort an Discord abschalten
+				yield "Bot wird getrennt und geht offline. Die Kanäle bleiben bestehen.";
+			}
 			case "nachricht" -> {
 				if (p == null) yield "Spieler ist gerade nicht in einer Welt.";
 				chat("Nachricht von Admin " + admin + ": " + o.getOrDefault("text", ""), ChatFormatting.LIGHT_PURPLE);
@@ -953,7 +1016,7 @@ public final class SchichtManager {
 			sb.append("Netto: ").append(Zeit.dauer(netto(j))).append(" · Pausen: ").append(Zeit.dauer(pausenGesamt(j)))
 					.append(" · AFK: ").append(Zeit.dauer(afkGesamt(j))).append("\n");
 		}
-		sb.append("Offen zu zahlen: **").append(euro(offenerLohn())).append("** · Verwarnungen: ")
+		sb.append("Offen zu zahlen: **").append(geld(offenerLohn())).append("** · Verwarnungen: ")
 				.append(statistik.warnungen).append("/").append(WARNUNGEN_BIS_ABZUG);
 		return sb.toString();
 	}
@@ -975,11 +1038,11 @@ public final class SchichtManager {
 			speichernSchicht();
 		}
 		Speicher.speichern(STATISTIK, statistik);
-		chat("Dir wurden " + euro(betrag) + " ausgezahlt (Admin " + admin + ").", ChatFormatting.GREEN);
-		an(Discord.nachricht("💰 Ausgezahlt", "**Admin " + admin + "** hat **" + euro(betrag) + "** an **" + spieler()
-				+ "** ausgezahlt. Offen ist jetzt 0,00 €.", Discord.GRUEN)
-				.feld("Ausgezahlt insgesamt", euro(statistik.ausgezahltGesamt), true), Hook.HAUPT);
-		return "Als ausgezahlt markiert: " + euro(betrag);
+		chat("Dir wurden " + geld(betrag) + " ausgezahlt (Admin " + admin + ").", ChatFormatting.GREEN);
+		an(Discord.nachricht("💰 Ausgezahlt", "**Admin " + admin + "** hat **" + geld(betrag) + "** an **" + spieler()
+				+ "** ausgezahlt. Offen ist jetzt 0.", Discord.GRUEN)
+				.feld("Ausgezahlt insgesamt", geld(statistik.ausgezahltGesamt), true), Hook.HAUPT);
+		return "Als ausgezahlt markiert: " + geld(betrag);
 	}
 
 	public static void panelAktualisieren() {
@@ -1004,9 +1067,9 @@ public final class SchichtManager {
 		}
 		n.feld("Heute", Zeit.dauer(summeAb(heuteStart())), true)
 				.feld("Diese Woche", Zeit.dauer(summeAb(wocheStart())), true)
-				.feld("Stundenlohn", cfg.stundenlohn > 0 ? euro(cfg.stundenlohn) : "nicht gesetzt", true)
-				.feld("💰 Offen zu zahlen", "**" + euro(offenerLohn()) + "**", true)
-				.feld("Ausgezahlt insgesamt", euro(statistik.ausgezahltGesamt), true)
+				.feld("Stundenlohn", cfg.stundenlohn > 0 ? geld(cfg.stundenlohn) : "nicht gesetzt", true)
+				.feld("💰 Offen zu zahlen", "**" + geld(offenerLohn()) + "**", true)
+				.feld("Ausgezahlt insgesamt", geld(statistik.ausgezahltGesamt), true)
 				.feld("Verwarnungen", statistik.warnungen + " / " + WARNUNGEN_BIS_ABZUG, true)
 				.feld("Lohnabzüge insgesamt", statistik.abzugStundenGesamt + " h", true)
 				.feld("Verdächtige Items (Schicht)", s == null ? "–" : s.verdaechtigeFlags + "×", true);
@@ -1037,10 +1100,113 @@ public final class SchichtManager {
 		return r;
 	}
 
+	/** /einstellungen in Discord: ohne Optionen anzeigen, sonst ändern. */
+	private static String einstellungenPerDiscord(Map<String, String> o, String admin) {
+		List<String> aenderungen = new ArrayList<>();
+		List<String> fehler = new ArrayList<>();
+		if (o.containsKey("lohn")) {
+			double mio = parseMio(o.get("lohn"));
+			if (mio < 0 || mio > 100_000) fehler.add("Lohn ungültig (Beispiel: 1,5)");
+			else if (Math.round(mio * 1_000_000) != Math.round(cfg.stundenlohn * 1_000_000)) aenderungen.add(lohnSetzen(mio, admin));
+		}
+		if (o.containsKey("hauptserver")) aenderungen.add(hauptServerSetzen(o.get("hauptserver"), admin));
+		int[] werte = new int[4];
+		String[] namen = {"afk", "erinnerung", "blockbericht", "invbericht"};
+		for (int i = 0; i < namen.length; i++) {
+			werte[i] = -1;
+			if (o.containsKey(namen[i])) {
+				try {
+					werte[i] = Integer.parseInt(o.get(namen[i]));
+				} catch (NumberFormatException e) {
+					fehler.add(namen[i] + " ungültig");
+				}
+			}
+		}
+		if (werte[0] >= 0) {
+			cfg.afkSekunden = werte[0];
+			aenderungen.add("AFK nach " + werte[0] + " s");
+		}
+		if (werte[1] >= 0) {
+			cfg.pausenErinnerungMinuten = werte[1];
+			aenderungen.add("Pausen-Erinnerung " + (werte[1] == 0 ? "aus" : "alle " + werte[1] + " min"));
+		}
+		if (werte[2] >= 0) {
+			cfg.blockBerichtSekunden = werte[2];
+			aenderungen.add("Block-Bericht alle " + werte[2] + " s");
+		}
+		if (werte[3] >= 0) {
+			cfg.inventarBerichtMinuten = werte[3];
+			aenderungen.add("Inventar-Bericht " + (werte[3] == 0 ? "nur bei Start/Stop/Flags" : "alle " + werte[3] + " min"));
+		}
+		Speicher.speichern(CONFIG, cfg);
+
+		if (aenderungen.isEmpty() && fehler.isEmpty()) return einstellungenText();
+		if (werte[0] >= 0 || werte[1] >= 0 || werte[2] >= 0 || werte[3] >= 0) {
+			chat("Admin " + admin + " hat deine Einstellungen geändert.", ChatFormatting.AQUA);
+			an(Discord.nachricht("🛠️ Einstellungen geändert", "**Admin " + admin + "** hat die Einstellungen von **" + spieler() + "** geändert.",
+					Discord.BLAU).feld("Änderungen", String.join("\n", aenderungen), false), Hook.HAUPT);
+		}
+		StringBuilder sb = new StringBuilder();
+		if (!aenderungen.isEmpty()) sb.append("✅ ").append(String.join("\n✅ ", aenderungen));
+		if (!fehler.isEmpty()) sb.append(sb.isEmpty() ? "" : "\n").append("❌ ").append(String.join("\n❌ ", fehler));
+		return sb.toString();
+	}
+
+	private static String einstellungenText() {
+		return "**Einstellungen von " + spieler() + "**\n"
+				+ "Stundenlohn: **" + (cfg.stundenlohn > 0 ? geld(cfg.stundenlohn) : "nicht gesetzt") + "**\n"
+				+ "Hauptserver: **" + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer) + "**\n"
+				+ "AFK nach: **" + cfg.afkSekunden + " s** · Pausen-Erinnerung: **"
+				+ (cfg.pausenErinnerungMinuten == 0 ? "aus" : cfg.pausenErinnerungMinuten + " min") + "**\n"
+				+ "Block-Bericht: **" + cfg.blockBerichtSekunden + " s** · Inventar-Bericht: **"
+				+ (cfg.inventarBerichtMinuten == 0 ? "nur Start/Stop/Flags" : cfg.inventarBerichtMinuten + " min") + "**\n"
+				+ "Erlaubte Items: " + cfg.erlaubteItems.size() + " (siehe /erlaubt)\n"
+				+ "Ändern z. B.: `/einstellungen lohn:1,5 afk:120`";
+	}
+
+	// ================================================================== Kopplung mit dem Discord-Bot
+
+	/** Sobald ein Bot gekoppelt ist, stellen Admins alles in Discord ein. */
+	public static boolean gesperrt() {
+		return DiscordBot.gekoppelt();
+	}
+
+	private static boolean gesperrtMelden() {
+		if (!gesperrt()) return false;
+		chat("Gesperrt: Das stellen Admins in Discord ein (/einstellungen, /erlauben, /lohn).", ChatFormatting.RED);
+		return true;
+	}
+
+	/** Vom Bot nach erfolgreicher Einrichtung aufgerufen (Client-Thread). */
+	static void botEingerichtet(String server, boolean neuGekoppelt, boolean tokenGewechselt) {
+		if (neuGekoppelt) {
+			chat("Mit Discord-Server \"" + server + "\" gekoppelt. Deine Optionen stellen ab jetzt Admins in Discord ein.", ChatFormatting.AQUA);
+			an(Discord.nachricht("🔗 Bot gekoppelt", "**" + spieler() + "** ist jetzt mit diesem Server gekoppelt. "
+					+ "Einstellungen gehen nur noch hier: `/einstellungen`, `/lohn`, `/erlauben`, `/verbieten`, `/hauptserver`.", Discord.GRUEN)
+					.feld("Aktuell", einstellungenText().replace("**Einstellungen von " + spieler() + "**\n", ""), false), Hook.HAUPT);
+		}
+		if (tokenGewechselt) {
+			an(Discord.nachricht("🚩 Bot-Token geändert", "**" + spieler() + "** hat einen neuen Bot-Token eingetragen "
+					+ "(der alte war ungültig oder wurde zurückgesetzt).", Discord.ORANGE), Hook.HAUPT);
+		}
+		panelAktualisieren();
+	}
+
+	/** Nur erlaubt, wenn der gekoppelte Bot einen ungültigen Token hat (z. B. zurückgesetzt). */
+	public static String neuerToken(String token) {
+		if (!DiscordBot.tokenUngueltig()) return "§cDer aktuelle Token funktioniert. Ändern geht nur über einen Admin (/trennen).";
+		if (token.isBlank()) return "§cBitte Token eintragen.";
+		cfg.botToken = token.trim();
+		Speicher.speichern(CONFIG, cfg);
+		DiscordBot.starten(cfg.botToken, DiscordBot.guildId());
+		return "§aGespeichert. Bot verbindet…";
+	}
+
 	// ================================================================== Speichern aus dem Menü
 
 	/** Speichert die Discord-Einstellungen und startet den Bot neu, wenn nötig. Gibt eine Meldung zurück. */
 	public static String discordSpeichern(String token, String guild, String haupt, String block, String inv) {
+		if (gesperrt()) return "§cGesperrt: Der Bot ist gekoppelt. Trennen kann nur ein Admin mit /trennen.";
 		String[] urls = {haupt.trim(), block.trim(), inv.trim()};
 		for (String u : urls) if (!u.isEmpty() && !Discord.istGueltig(u)) return "§cUngültige Webhook-URL: " + kurz(u);
 		guild = guild.trim();
@@ -1058,10 +1224,11 @@ public final class SchichtManager {
 
 	/** Speichert die Arbeits-Einstellungen. Lohn und Hauptserver werden wie gewohnt gemeldet. */
 	public static String optionenSpeichern(String server, String lohn, String afk, String erinnerung, String block, String inv) {
-		double euro;
+		if (gesperrt()) return "§cGesperrt: Das stellen Admins in Discord mit /einstellungen ein.";
+		double euro = parseMio(lohn);
 		int afkS, erinnerungM, blockS, invM;
+		if (euro < 0) return "§cStundenlohn ungültig. Beispiel: 1,5 (= 1,5 Mio)";
 		try {
-			euro = Double.parseDouble(lohn.trim().replace(',', '.'));
 			afkS = Integer.parseInt(afk.trim());
 			erinnerungM = Integer.parseInt(erinnerung.trim());
 			blockS = Integer.parseInt(block.trim());
@@ -1069,14 +1236,14 @@ public final class SchichtManager {
 		} catch (NumberFormatException e) {
 			return "§cBitte nur Zahlen eintragen.";
 		}
-		if (euro < 0 || euro > 10000) return "§cStundenlohn muss zwischen 0 und 10000 liegen.";
+		if (euro > 100_000) return "§cStundenlohn zu hoch.";
 		if (afkS < 10 || afkS > 3600) return "§cAFK-Zeit: 10 bis 3600 Sekunden.";
 		if (erinnerungM < 0 || erinnerungM > 1440) return "§cPausen-Erinnerung: 0 bis 1440 Minuten.";
 		if (blockS < 30 || blockS > 3600) return "§cBlock-Bericht: 30 bis 3600 Sekunden.";
 		if (invM < 0 || invM > 1440) return "§cInventar-Bericht: 0 bis 1440 Minuten.";
 
 		if (!server.trim().isEmpty() && !normal(server).equals(cfg.hauptServer)) hauptServerSetzen(server);
-		if (Math.round(euro * 100) != Math.round(cfg.stundenlohn * 100)) lohnSetzen(euro);
+		if (Math.round(euro * 1_000_000) != Math.round(cfg.stundenlohn * 1_000_000)) lohnSetzen(euro);
 		cfg.afkSekunden = afkS;
 		cfg.pausenErinnerungMinuten = erinnerungM;
 		cfg.blockBerichtSekunden = blockS;
@@ -1088,10 +1255,11 @@ public final class SchichtManager {
 
 	// ================================================================== intern
 
+	/** Vergleichs-Stand (Format v2, unabhängig von der Anzeige). */
 	private static String stand() {
 		List<String> items = new ArrayList<>(cfg.erlaubteItems);
 		items.sort(null);
-		return "Lohn: " + euro(cfg.stundenlohn) + " · Hauptserver: " + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer)
+		return "v2|Lohn: " + cfg.stundenlohn + " Mio · Hauptserver: " + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer)
 				+ " · Erlaubte Items: " + (items.isEmpty() ? "–" : String.join(", ", items));
 	}
 

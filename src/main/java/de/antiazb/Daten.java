@@ -44,7 +44,7 @@ public final class Daten {
 
 		/** Adresse des Arbeits-Servers, z. B. hugosmp.net. Leer = wird bei /arbeit start gesetzt. */
 		public String hauptServer = "";
-		/** Stundenlohn in Euro. */
+		/** Stundenlohn in Millionen (1.5 = 1,5 Mio pro Stunde). */
 		public double stundenlohn = 0;
 		/** Item-IDs, die zusätzlich zu den Standard-Items ins Inventar dürfen (z. B. minecraft:oak_planks). */
 		public List<String> erlaubteItems = new ArrayList<>();
@@ -127,6 +127,10 @@ public final class Daten {
 		public String kategorieId = "";
 		public Map<String, String> kanaele = new LinkedHashMap<>();
 		public String panelNachricht = "";
+		/** Nach der ersten erfolgreichen Einrichtung: Bot lässt sich im Spiel nicht mehr trennen. */
+		public boolean gekoppelt;
+		/** SHA-256 des Tokens (nicht der Token selbst), um einen Token-Wechsel zu erkennen. */
+		public String tokenHash = "";
 	}
 
 	public static class Statistik {

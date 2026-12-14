@@ -55,6 +55,8 @@ public final class DiscordBot {
 	private static volatile int generation;
 
 	private static BotDaten daten = new BotDaten();
+	private static volatile boolean gekoppelt;
+	private static volatile boolean tokenUngueltig;
 	private static WebSocket ws;
 	private static ScheduledFuture<?> herzschlag;
 	private static volatile Integer seq;
@@ -80,6 +82,37 @@ public final class DiscordBot {
 
 	public static boolean bereit() {
 		return bereit;
+	}
+
+	/** Lädt bot.json (beim Spielstart, vor {@link #starten}). */
+	public static synchronized void laden() {
+		daten = Speicher.laden(DATEI, BotDaten.class, new BotDaten());
+		gekoppelt = daten.gekoppelt;
+	}
+
+	/** Der Bot wurde einmal erfolgreich eingerichtet. Dann sind die Einstellungen im Spiel gesperrt. */
+	public static boolean gekoppelt() {
+		return gekoppelt;
+	}
+
+	/** Discord hat den Token abgelehnt (z. B. im Developer Portal zurückgesetzt). */
+	public static boolean tokenUngueltig() {
+		return tokenUngueltig;
+	}
+
+	public static String guildId() {
+		return daten.guildId;
+	}
+
+	/** Hebt die Kopplung auf und schaltet den Bot ab (nur per Discord-Befehl /trennen). */
+	public static void entkoppeln() {
+		gekoppelt = false;
+		REST.submit(() -> {
+			daten.gekoppelt = false;
+			daten.tokenHash = "";
+			Speicher.speichern(DATEI, daten);
+		});
+		starten("", "");
 	}
 
 	/** Token eingetragen und Bot läuft oder verbindet gerade. */
@@ -167,13 +200,16 @@ public final class DiscordBot {
 
 	private static void einrichten(int gen, String guildWunsch) {
 		try {
-			daten = Speicher.laden(DATEI, BotDaten.class, new BotDaten());
+			// Ein gekoppelter Bot bleibt auf seinem Server.
+			if (daten.gekoppelt && !daten.guildId.isEmpty()) guildWunsch = daten.guildId;
 
 			Antwort ich = rest("GET", "/users/@me", null);
 			if (ich.code == 401) {
-				fehler(gen, "Bot-Token ungültig.");
+				tokenUngueltig = true;
+				fehler(gen, "Bot-Token ungültig." + (daten.gekoppelt ? " Neuen Token im Menü eintragen." : ""));
 				return;
 			}
+			tokenUngueltig = false;
 			if (!ich.ok()) {
 				fehler(gen, "Discord nicht erreichbar (HTTP " + ich.code + ").");
 				return;
@@ -227,8 +263,16 @@ public final class DiscordBot {
 			}
 
 			kanaeleAnlegen(guild);
-			Speicher.speichern(DATEI, daten);
 			befehleRegistrieren(guild);
+
+			String hash = sha256(token);
+			boolean neuGekoppelt = !daten.gekoppelt;
+			boolean tokenGewechselt = !daten.tokenHash.isEmpty() && !daten.tokenHash.equals(hash);
+			daten.gekoppelt = true;
+			daten.tokenHash = hash;
+			gekoppelt = true;
+			Speicher.speichern(DATEI, daten);
+			Minecraft.getInstance().execute(() -> SchichtManager.botEingerichtet(guildName, neuGekoppelt, tokenGewechselt));
 			if (gen != generation) return;
 			verbinden(gen);
 		} catch (Exception e) {
@@ -333,7 +377,16 @@ public final class DiscordBot {
 		liste.add(befehl("inventar", "Inventar jetzt senden"));
 		liste.add(befehl("verwarnungen-reset", "Verwarnungen auf 0 setzen"));
 		liste.add(befehl("verwarnen", "Eine Verwarnung geben", option(3, "grund", "Grund", false)));
-		liste.add(befehl("lohn", "Stundenlohn setzen", option(10, "euro", "Stundenlohn in Euro", true)));
+		liste.add(befehl("lohn", "Stundenlohn setzen (in Millionen)", option(3, "mio", "z. B. 1,5 = 1,5 Mio pro Stunde", true)));
+		liste.add(befehl("einstellungen", "Einstellungen anzeigen oder ändern (ohne Optionen = anzeigen)",
+				option(3, "lohn", "Stundenlohn in Mio, z. B. 1,5", false),
+				option(3, "hauptserver", "Server-Adresse, z. B. hugosmp.net", false),
+				zahl("afk", "AFK nach so vielen Sekunden (10–3600)", 10, 3600),
+				zahl("erinnerung", "Pausen-Erinnerung in Minuten (0 = aus)", 0, 1440),
+				zahl("blockbericht", "Block-Bericht alle X Sekunden (30–3600)", 30, 3600),
+				zahl("invbericht", "Inventar-Bericht alle X Minuten (0 = nur Start/Stop/Flags)", 0, 1440)));
+		liste.add(befehl("erlaubt", "Erlaubte Items anzeigen"));
+		liste.add(befehl("trennen", "Bot trennen: Spieler kann danach im Spiel wieder alles selbst einstellen"));
 		liste.add(befehl("erlauben", "Item erlauben", option(3, "item", "Item-ID, z. B. minecraft:oak_planks", true)));
 		liste.add(befehl("verbieten", "Item verbieten", option(3, "item", "Item-ID, z. B. minecraft:diamond", true)));
 		liste.add(befehl("hauptserver", "Arbeits-Server setzen", option(3, "adresse", "Server-Adresse", true)));
@@ -351,6 +404,22 @@ public final class DiscordBot {
 		for (JsonObject x : optionen) opts.add(x);
 		o.add("options", opts);
 		return o;
+	}
+
+	private static JsonObject zahl(String name, String beschreibung, int min, int max) {
+		JsonObject o = option(4, name, beschreibung, false);
+		o.addProperty("min_value", min);
+		o.addProperty("max_value", max);
+		return o;
+	}
+
+	private static String sha256(String text) {
+		try {
+			byte[] h = java.security.MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8));
+			return java.util.HexFormat.of().formatHex(h);
+		} catch (Exception e) {
+			return "";
+		}
 	}
 
 	private static JsonObject option(int typ, String name, String beschreibung, boolean pflicht) {
@@ -495,6 +564,7 @@ public final class DiscordBot {
 						bereit = true;
 						String name = m.getAsJsonObject("d").getAsJsonObject("user").get("username").getAsString();
 						status = "Verbunden als " + name;
+						tokenUngueltig = false;
 						letzterFehler = "";
 						java.util.List<Map.Entry<Hook, JsonObject>> nachholen;
 						synchronized (WARTEND) {
@@ -516,7 +586,8 @@ public final class DiscordBot {
 		public CompletionStage<?> onClose(WebSocket w, int code, String grund) {
 			if (gen != generation) return null;
 			if (code == 4004) {
-				fehler(gen, "Bot-Token ungültig.");
+				tokenUngueltig = true;
+				fehler(gen, "Bot-Token ungültig." + (daten.gekoppelt ? " Neuen Token im Menü eintragen." : ""));
 				aktiv = false;
 			} else if (code == 4014) {
 				fehler(gen, "Gateway-Intent nicht erlaubt.");

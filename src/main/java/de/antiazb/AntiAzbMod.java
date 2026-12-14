@@ -1,7 +1,6 @@
 package de.antiazb;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.DoubleArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -67,8 +66,12 @@ public class AntiAzbMod implements ClientModInitializer {
 				.then(webhook("webhook", Hook.HAUPT))
 				.then(webhook("blockwebhook", Hook.BLOCK))
 				.then(webhook("invwebhook", Hook.INVENTAR))
-				.then(literal("lohn").then(argument("euro", DoubleArgumentType.doubleArg(0, 10000))
-						.executes(c -> ok(() -> SchichtManager.lohnSetzen(DoubleArgumentType.getDouble(c, "euro"))))))
+				.then(literal("lohn").then(argument("mio", StringArgumentType.greedyString()).executes(c -> {
+					double mio = SchichtManager.parseMio(StringArgumentType.getString(c, "mio"));
+					if (mio < 0 || mio > 100_000) SchichtManager.chat("Ungültiger Betrag. Beispiel: /arbeit lohn 1,5  (= 1,5 Mio pro Stunde)", ChatFormatting.RED);
+					else SchichtManager.lohnSetzen(mio);
+					return 1;
+				})))
 				.then(literal("hauptserver").then(argument("adresse", StringArgumentType.greedyString())
 						.executes(c -> ok(() -> SchichtManager.hauptServerSetzen(StringArgumentType.getString(c, "adresse"))))))
 				.then(literal("erlauben")
@@ -121,7 +124,7 @@ public class AntiAzbMod implements ClientModInitializer {
 		SchichtManager.chat("Befehle (Menü: /antiazb):", ChatFormatting.GOLD);
 		SchichtManager.chat("/arbeit start · stop · status · /pause · /weiter", w);
 		SchichtManager.chat("/arbeit webhook | blockwebhook | invwebhook <url|test|entfernen>", w);
-		SchichtManager.chat("/arbeit lohn <euro> · hauptserver <adresse|hier>", w);
+		SchichtManager.chat("/arbeit lohn <Mio, z. B. 1,5> · hauptserver <adresse|hier>", w);
 		SchichtManager.chat("/arbeit erlauben <item|hand> · verbieten <item|hand> · erlaubt", w);
 		SchichtManager.chat("/arbeit ziel <2h|90m|aus> · afk <sek> · erinnerung <min>", w);
 		SchichtManager.chat("/arbeit blockintervall <sek> · invintervall <min>", w);

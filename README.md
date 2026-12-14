@@ -20,6 +20,19 @@ Fabric-Mod für Minecraft 26.2, nur auf dem Client. Sie erfasst Arbeitszeit, Pau
 Die Kategorie sehen nur Admins. Die Slash-Befehle (`/status`, `/auszahlen`, `/lohn`, `/verwarnen`, `/erlauben` …) können nur Admins benutzen.
 Der Bot läuft nur, solange das Spiel des Spielers offen ist.
 
+### Nach dem Koppeln
+Sobald sich der Bot einmal erfolgreich verbunden hat, ist er **gekoppelt**:
+- Im Spiel lassen sich Bot-Token, Server, Webhooks und alle Optionen nicht mehr ändern. Das Menü zeigt sie nur noch an.
+- Admins stellen alles in Discord ein:
+  - `/einstellungen` ohne Optionen zeigt den aktuellen Stand.
+  - Mit Optionen wird geändert, z. B. `/einstellungen lohn:1,5 afk:120 hauptserver:hugosmp.net`.
+  - Dazu kommen `/lohn`, `/erlauben`, `/verbieten`, `/erlaubt` und `/hauptserver`.
+- `/trennen` hebt die Kopplung auf. Danach geht der Bot offline, und der Spieler kann wieder alles selbst einstellen.
+- Ist der Token ungültig (z. B. im Developer Portal zurückgesetzt), darf der Spieler einen neuen eintragen. Das wird in Discord geflaggt.
+
+### Stundenlohn
+Der Lohn wird in **Millionen** angegeben: `1,5` = 1,5 Mio pro Stunde. Diese Schreibweisen gehen auch: `1,5 Mio`, `1,5m`, `250k` oder der volle Betrag wie `1.500.000`.
+
 ## Neue Version veröffentlichen
 ```
 git tag v1.2.0

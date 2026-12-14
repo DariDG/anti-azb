@@ -74,7 +74,19 @@ public class MenuScreen extends Screen {
 		feldNamen.clear();
 		felder.clear();
 		Einstellungen c = SchichtManager.einstellungen();
-		if (tab == TAB_DISCORD) {
+		boolean gesperrt = SchichtManager.gesperrt();
+		if (tab == TAB_DISCORD && gesperrt) {
+			// Gekoppelt: nur bei ungültigem Token darf ein neuer eingetragen werden.
+			if (DiscordBot.tokenUngueltig()) {
+				EditBox token = feld("Neuer Bot-Token", "", "Token aus dem Discord Developer Portal", 120);
+				token.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
+				addRenderableWidget(Button.builder(Component.literal("Neuen Token speichern"),
+						b -> meldung = SchichtManager.neuerToken(felder.get(0).getValue()))
+						.bounds(x0() + 10, zeileY(1) + 6, 185, 20).build());
+			}
+		} else if (tab == TAB_OPTIONEN && gesperrt) {
+			// nur Anzeige, keine Felder
+		} else if (tab == TAB_DISCORD) {
 			EditBox token = feld("Bot-Token", c.botToken, "Token aus dem Discord Developer Portal", 120);
 			token.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
 			feld("Server-ID (optional)", c.guildId, "nur nötig, wenn der Bot auf mehreren Servern ist", 25);
@@ -96,7 +108,7 @@ public class MenuScreen extends Screen {
 			}).bounds(x0() + 205, y, 185, 20).build());
 		} else if (tab == TAB_OPTIONEN) {
 			feld("Hauptserver (Adresse)", c.hauptServer, "z. B. hugosmp.net", 100);
-			feld("Stundenlohn (€)", fmt(c.stundenlohn), "z. B. 12,50", 10);
+			feld("Stundenlohn (in Mio)", fmt(c.stundenlohn), "z. B. 1,5 = 1,5 Mio pro Stunde", 20);
 			feld("AFK nach (Sekunden)", String.valueOf(c.afkSekunden), "10–3600", 5);
 			feld("Pausen-Erinnerung (Min.)", String.valueOf(c.pausenErinnerungMinuten), "0 = aus", 5);
 			feld("Block-Bericht (Sekunden)", String.valueOf(c.blockBerichtSekunden), "30–3600", 5);
@@ -149,7 +161,30 @@ public class MenuScreen extends Screen {
 		g.centeredText(font, "§6§lAnti AZB §r§7· " + SchichtManager.spieler(), width / 2, 12, WEISS);
 		int x0 = x0(), y0 = y0();
 
-		if (tab == TAB_DISCORD || tab == TAB_OPTIONEN) {
+		boolean gesperrt = SchichtManager.gesperrt();
+		if (tab == TAB_DISCORD && gesperrt) {
+			for (int i = 0; i < feldNamen.size(); i++) g.text(font, feldNamen.get(i), x0 + 10, zeileY(i) + 5, GRAU);
+			int y = felder.isEmpty() ? y0 + 10 : zeileY(1) + 34;
+			Component st = Component.literal("Bot: " + DiscordBot.status());
+			g.textWithWordWrap(font, st, x0 + 10, y, 380, DiscordBot.bereit() ? GRUEN : GELB);
+			y += font.split(st, 380).size() * 9 + 8;
+			g.text(font, "§6Mit Discord gekoppelt (gesperrt)", x0 + 10, y, WEISS);
+			y += 12;
+			for (String zeile : new String[]{
+					"§7Bot-Token, Server und alle Optionen sind jetzt gesperrt.",
+					"§7Admins stellen alles in Discord ein: /einstellungen, /lohn,",
+					"§7/erlauben, /verbieten, /hauptserver.",
+					"§7Trennen kann nur ein Admin mit /trennen."}) {
+				g.text(font, zeile, x0 + 10, y, GRAU);
+				y += 11;
+			}
+			if (DiscordBot.tokenUngueltig()) g.text(font, "§cDer Token ist ungültig. Trag oben einen neuen ein.", x0 + 10, y + 4, WEISS);
+			if (!meldung.isEmpty()) g.text(font, meldung, x0 + 10, y + 16, WEISS);
+			return;
+		}
+		if (tab == TAB_OPTIONEN && gesperrt) {
+			// fällt unten in die normale Zeilen-Anzeige
+		} else if (tab == TAB_DISCORD || tab == TAB_OPTIONEN) {
 			for (int i = 0; i < feldNamen.size(); i++) g.text(font, feldNamen.get(i), x0 + 10, zeileY(i) + 5, GRAU);
 			int y = zeileY(felder.size()) + 34;
 			if (tab == TAB_DISCORD) {
@@ -175,6 +210,7 @@ public class MenuScreen extends Screen {
 			case 2 -> blockTab();
 			case 3 -> inventarTab(g, x0, y0);
 			case 4 -> verlaufTab();
+			case TAB_OPTIONEN -> optionenGesperrtTab();
 			default -> uebersichtTab();
 		};
 		int y = y0 + 8;
@@ -236,16 +272,16 @@ public class MenuScreen extends Screen {
 		Statistik st = SchichtManager.statistik();
 
 		z.add(titel("Lohn"));
-		z.add(new Zeile("Stundenlohn", c.stundenlohn > 0 ? SchichtManager.euro(c.stundenlohn) : "nicht gesetzt · /arbeit lohn <betrag>",
+		z.add(new Zeile("Stundenlohn", c.stundenlohn > 0 ? SchichtManager.geld(c.stundenlohn) : "nicht gesetzt",
 				c.stundenlohn > 0 ? WEISS : GRAU));
 		if (s != null && c.stundenlohn > 0) {
 			double[] l = SchichtManager.lohn(SchichtManager.netto(SchichtManager.jetzt()), s.abzugStunden);
-			z.add(new Zeile("Verdienst (Schicht)", SchichtManager.euro(l[0]), WEISS));
-			z.add(new Zeile("Abzug (Schicht)", s.abzugStunden + " h · " + SchichtManager.euro(l[1]), s.abzugStunden > 0 ? ROT : WEISS));
-			z.add(new Zeile("Auszahlung (Schicht)", SchichtManager.euro(l[2]), GRUEN));
+			z.add(new Zeile("Verdienst (Schicht)", SchichtManager.geld(l[0]), WEISS));
+			z.add(new Zeile("Abzug (Schicht)", s.abzugStunden + " h · " + SchichtManager.geld(l[1]), s.abzugStunden > 0 ? ROT : WEISS));
+			z.add(new Zeile("Auszahlung (Schicht)", SchichtManager.geld(l[2]), GRUEN));
 		}
-		z.add(new Zeile("Offen zu zahlen", SchichtManager.euro(SchichtManager.offenerLohn()), GOLD));
-		z.add(new Zeile("Ausgezahlt gesamt", SchichtManager.euro(st.ausgezahltGesamt), WEISS));
+		z.add(new Zeile("Offen zu zahlen", SchichtManager.geld(SchichtManager.offenerLohn()), GOLD));
+		z.add(new Zeile("Ausgezahlt gesamt", SchichtManager.geld(st.ausgezahltGesamt), WEISS));
 		z.add(leer());
 
 		z.add(titel("Verstöße"));
@@ -314,7 +350,24 @@ public class MenuScreen extends Screen {
 		z.add(new Zeile("Zusätzlich (" + c.erlaubteItems.size() + "):", null, WEISS));
 		for (String name : SchichtManager.erlaubteNamen().split(", ")) z.add(new Zeile("  • " + name, null, AQUA));
 		z.add(leer());
-		z.add(new Zeile("Ändern: /arbeit erlauben hand · /arbeit verbieten hand", null, GRAU));
+		z.add(new Zeile(SchichtManager.gesperrt() ? "Ändern: Admins in Discord mit /erlauben · /verbieten"
+				: "Ändern: /arbeit erlauben hand · /arbeit verbieten hand", null, GRAU));
+		return z;
+	}
+
+	private List<Zeile> optionenGesperrtTab() {
+		List<Zeile> z = new ArrayList<>();
+		Einstellungen c = SchichtManager.einstellungen();
+		z.add(titel("Optionen: gesperrt (Admins stellen sie in Discord ein)"));
+		z.add(new Zeile("Hauptserver", c.hauptServer.isEmpty() ? "–" : c.hauptServer, WEISS));
+		z.add(new Zeile("Stundenlohn", c.stundenlohn > 0 ? SchichtManager.geld(c.stundenlohn) : "nicht gesetzt", GOLD));
+		z.add(new Zeile("AFK nach", c.afkSekunden + " s", WEISS));
+		z.add(new Zeile("Pausen-Erinnerung", c.pausenErinnerungMinuten == 0 ? "aus" : c.pausenErinnerungMinuten + " min", WEISS));
+		z.add(new Zeile("Block-Bericht", "alle " + c.blockBerichtSekunden + " s", WEISS));
+		z.add(new Zeile("Inventar-Bericht", c.inventarBerichtMinuten == 0 ? "nur Start/Stop/Flags" : "alle " + c.inventarBerichtMinuten + " min", WEISS));
+		z.add(new Zeile("Erlaubte Items", String.valueOf(c.erlaubteItems.size()), WEISS));
+		z.add(leer());
+		z.add(new Zeile("Ändern geht nur in Discord mit /einstellungen.", null, GRAU));
 		return z;
 	}
 
@@ -329,7 +382,7 @@ public class MenuScreen extends Screen {
 			Eintrag e = st.schichten.get(i);
 			String datum = DATUM.format(Instant.ofEpochMilli(e.start).atZone(ZoneId.systemDefault()));
 			String rechts = Zeit.dauer(e.nettoMs) + " netto · " + e.bloeckeGesetzt + " Blöcke"
-					+ (e.stundenlohn > 0 ? " · " + SchichtManager.euro(e.auszahlung) : "")
+					+ (e.stundenlohn > 0 ? " · " + SchichtManager.geld(e.auszahlung) : "")
 					+ (e.abzugStunden > 0 ? " (−" + e.abzugStunden + " h)" : "");
 			z.add(new Zeile(datum + " – " + Zeit.uhrzeit(e.ende), rechts, e.abzugStunden > 0 ? ROT : WEISS));
 		}
