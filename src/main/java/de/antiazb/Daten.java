@@ -32,7 +32,7 @@ public final class Daten {
 		public String inventarWebhookUrl = "";
 
 		/** Adresse des Anti-AZB-Servers des Admins, z. B. http://123.45.67.89:8080. */
-		public String apiAdresse = "http://62.83.129.11:8080";
+		public String apiAdresse = "https://azb.62-83-129-11.sslip.io";
 		/** Schlüssel vom Admin (Discord: /schluessel). Wenn gesetzt, ersetzt der Server die Webhooks. */
 		public String apiSchluessel = "";
 		/** Alt (bis 1.2.3, eigener Bot pro Spieler): wird beim Start gelöscht. */

@@ -98,6 +98,10 @@ public final class SchichtManager {
 			cfg.guildId = "";
 			Speicher.speichern(CONFIG, cfg);
 		}
+		if ("http://62.83.129.11:8080".equals(cfg.apiAdresse)) { // IP-Adresse wird von manchen Routern gesperrt
+			cfg.apiAdresse = new Einstellungen().apiAdresse;
+			Speicher.speichern(CONFIG, cfg);
+		}
 		if (schluesselFehlt() && DiscordBot.gekoppelt()) DiscordBot.entkoppeln(); // ohne Schlüssel nicht gesperrt lassen
 		DiscordBot.starten(cfg.apiAdresse, cfg.apiSchluessel);
 

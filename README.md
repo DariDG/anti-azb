@@ -2,6 +2,8 @@
 
 Fabric-Mod für Minecraft 26.2, nur auf dem Client. Sie erfasst Arbeitszeit, Pausen, AFK, Server-Wechsel, Lohn, gesetzte Blöcke und das Inventar und dokumentiert alles in Discord.
 
+Der Server dieses Projekts läuft unter `https://azb.62-83-129-11.sslip.io`, diese Adresse ist in der Mod voreingestellt.
+
 Ein zentraler **Anti-AZB-Server** läuft beim Admin, z. B. auf einem VPS. Er besteht aus einem einzigen Discord-Bot und einer kleinen API. Die Mods der Spieler schicken ihre Daten an diese API. Den Bot-Token kennt nur der Server. Spieler tragen nur die Server-Adresse und ihren persönlichen Schlüssel ein.
 
 ## Für Spieler
@@ -85,8 +87,14 @@ Sobald ein Spieler verbunden ist, sind seine Optionen im Spiel **gesperrt** und 
 ### Stundenlohn
 Der Lohn wird in **Millionen** angegeben: `1,5` = 1,5 Mio pro Stunde. Diese Schreibweisen gehen auch: `1,5 Mio`, `1,5m`, `250k` oder `1.500.000`.
 
-### Sicherheit
-Die API läuft über einfaches HTTP. Wer den Verkehr mitschneiden kann, sieht die Schlüssel. Für Verschlüsselung brauchst du eine Domain und einen Reverse-Proxy wie [Caddy](https://caddyserver.com) vor Port 8080. Die Spieler tragen dann `https://deine-domain` als Adresse ein.
+### HTTPS (empfohlen)
+Ohne Proxy läuft die API über einfaches HTTP an einer IP-Adresse. Die Schlüssel sind dann nicht verschlüsselt, und manche Router sperren reine IP-Adressen ganz, z. B. die FRITZ!Box mit Kinderschutz. Besser ist eine Domain mit [Caddy](https://caddyserver.com) davor. Ohne eigene Domain geht das kostenlos über sslip.io:
+```
+azb.1-2-3-4.sslip.io {
+	reverse_proxy 127.0.0.1:8080
+}
+```
+Danach Port 8080 in der Firewall wieder schließen und `oeffentlicheAdresse` auf `https://azb.1-2-3-4.sslip.io` setzen.
 
 ## Neue Version veröffentlichen
 ```

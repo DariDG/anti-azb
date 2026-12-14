@@ -92,7 +92,7 @@ public class MenuScreen extends Screen {
 		} else if (tab == TAB_OPTIONEN && gesperrt) {
 			// nur Anzeige, keine Felder
 		} else if (tab == TAB_DISCORD) {
-			feld("Server-Adresse", c.apiAdresse, "Standard: http://62.83.129.11:8080", 200);
+			feld("Server-Adresse", c.apiAdresse, "Standard: https://azb.62-83-129-11.sslip.io", 200);
 			EditBox k = feld("Schlüssel", c.apiSchluessel, "vom Admin (Discord: /schluessel)", 120);
 			k.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
 			feld("Haupt-Webhook (Ersatz)", c.webhookUrl, "nur ohne Bot nötig", 250);
