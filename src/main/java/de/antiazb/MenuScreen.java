@@ -46,6 +46,11 @@ public class MenuScreen extends Screen {
 	private final List<EditBox> felder = new ArrayList<>();
 	private String meldung = "";
 
+	/** Beim nächsten Öffnen direkt den Discord-Tab zeigen. */
+	public static void discordTabWaehlen() {
+		tab = TAB_DISCORD;
+	}
+
 	public MenuScreen() {
 		super(Component.literal("Anti AZB"));
 	}

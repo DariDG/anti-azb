@@ -118,6 +118,12 @@ public final class SchichtManager {
 	// ================================================================== Schicht-Befehle
 
 	public static void start() {
+		if (tokenFehlt()) {
+			chat("Ohne Discord-Bot-Token kannst du keine Schicht starten. Trag ihn im Menü unter Discord ein.", ChatFormatting.RED);
+			MenuScreen.discordTabWaehlen();
+			menuOeffnen();
+			return;
+		}
 		if (s != null) {
 			chat("Es läuft schon eine Schicht. Beende sie mit /arbeit stop.", ChatFormatting.RED);
 			return;
@@ -463,6 +469,11 @@ public final class SchichtManager {
 		chat(min > 0 ? "Inventar-Bericht alle " + min + " min." : "Inventar-Bericht nur bei Start, Stop und Flags.", ChatFormatting.GREEN);
 	}
 
+	/** Ohne eigenen Bot-Token läuft keine Schicht. */
+	public static boolean tokenFehlt() {
+		return cfg.botToken == null || cfg.botToken.isBlank();
+	}
+
 	public static void menuOeffnen() {
 		menuOeffnen = true; // erst im nächsten Tick, sonst schließt sich der Chat drüber
 	}
@@ -479,6 +490,7 @@ public final class SchichtManager {
 			joinOffen = false;
 			String update = Updater.meldung();
 			if (update != null) chat(update, ChatFormatting.AQUA);
+			if (tokenFehlt()) chat("Anti AZB: Trag zuerst deinen eigenen Discord-Bot-Token ein (/antiazb → Discord). Ohne Token kannst du keine Schicht starten.", ChatFormatting.YELLOW);
 			serverBetreten(p);
 		}
 		if (p != null && istHaupt(aktuellerServer)) letzteHauptPos = position(p);
@@ -1209,6 +1221,8 @@ public final class SchichtManager {
 		if (gesperrt()) return "§cGesperrt: Der Bot ist gekoppelt. Trennen kann nur ein Admin mit /trennen.";
 		String[] urls = {haupt.trim(), block.trim(), inv.trim()};
 		for (String u : urls) if (!u.isEmpty() && !Discord.istGueltig(u)) return "§cUngültige Webhook-URL: " + kurz(u);
+		if (token.isBlank()) return "§cDer Bot-Token ist Pflicht. Ohne ihn kannst du keine Schicht starten.";
+		if (token.trim().length() < 50) return "§cDas sieht nicht wie ein Bot-Token aus (zu kurz).";
 		guild = guild.trim();
 		if (!guild.isEmpty() && !guild.matches("\\d{5,25}")) return "§cDie Server-ID besteht nur aus Ziffern.";
 		boolean neustart = !token.trim().equals(cfg.botToken) || !guild.equals(cfg.guildId) || !DiscordBot.bereit();
