@@ -1092,7 +1092,14 @@ public final class SchichtManager {
 				knopf(2, "🎒 Inventar", "inventar"), knopf(1, "🔄 Aktualisieren", "aktualisieren")));
 		reihen.add(reihe(knopf(2, "⏸️ Pause", "pause"), knopf(2, "▶️ Weiter", "weiter"),
 				knopf(4, "⚠️ Verwarnen", "verwarnen"), knopf(4, "⏹️ Schicht beenden", "stop")));
-		DiscordBot.panel(n.embed(spieler()), reihen);
+		// Kurzinfo für die Übersicht aller Arbeiter auf dem Server
+		JsonObject info = new JsonObject();
+		info.addProperty("zustand", offline ? "offline" : s == null ? "frei" : s.status == Status.PAUSE ? "pause" : s.afkSeit > 0 ? "afk" : "arbeitet");
+		info.addProperty("schicht", s == null ? "" : Zeit.dauer(netto(j)));
+		info.addProperty("heute", Zeit.dauer(summeAb(heuteStart())));
+		info.addProperty("offen", geld(offenerLohn()));
+		info.addProperty("server", offline ? "" : aktuellerServer());
+		DiscordBot.panel(n.embed(spieler()), reihen, info);
 	}
 
 	private static JsonObject knopf(int stil, String text, String id) {

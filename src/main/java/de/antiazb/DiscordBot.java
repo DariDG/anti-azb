@@ -156,11 +156,12 @@ public final class DiscordBot {
 	}
 
 	/** Aktualisiert die Panel-Nachricht im Admin-Panel. */
-	public static void panel(JsonObject embed, JsonArray knoepfe) {
+	public static void panel(JsonObject embed, JsonArray knoepfe, JsonObject info) {
 		if (!bereit) return;
 		JsonObject body = new JsonObject();
 		body.add("embed", embed);
 		body.add("knoepfe", knoepfe);
+		body.add("info", info);
 		SENDEN.submit(() -> anfrage("POST", "/api/panel", body, 15));
 	}
 

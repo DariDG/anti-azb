@@ -93,6 +93,12 @@ final class Api {
 					JsonObject b = koerper(x);
 					Discord.panel(s, b.has("embed") ? b.getAsJsonObject("embed") : null,
 							b.has("knoepfe") ? b.getAsJsonArray("knoepfe") : null);
+					if (b.has("info") && b.get("info").isJsonObject()) {
+						JsonObject neu = b.getAsJsonObject("info");
+						JsonObject alt = s.info;
+						if (alt == null || !text(alt, "zustand").equals(text(neu, "zustand"))) s.zustandSeit = System.currentTimeMillis();
+						s.info = neu;
+					}
 					senden(x, 200, "{}");
 				}
 				case "GET /api/befehle" -> {

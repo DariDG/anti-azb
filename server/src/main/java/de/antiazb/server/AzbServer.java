@@ -64,6 +64,10 @@ public final class AzbServer {
 
 	static final class Daten {
 		Map<String, Spieler> spieler = new LinkedHashMap<>();
+		/** Übersicht aller Arbeiter: eigene Kategorie mit Kanal und einer Nachricht, die laufend bearbeitet wird. */
+		String uebersichtKategorie = "";
+		String uebersichtKanal = "";
+		String uebersichtNachricht = "";
 	}
 
 	static final class Spieler {
@@ -75,6 +79,10 @@ public final class AzbServer {
 		Map<String, String> kanaele = new LinkedHashMap<>();
 		String panelNachricht = "";
 		transient volatile long zuletzt;
+		/** Letzte Kurzinfo der Mod: zustand (arbeitet/afk/pause/frei/offline), schicht, heute, offen, server. */
+		transient volatile JsonObject info;
+		/** Seit wann der aktuelle Zustand gilt. */
+		transient volatile long zustandSeit;
 		private transient LinkedBlockingQueue<JsonObject> befehle;
 
 		synchronized LinkedBlockingQueue<JsonObject> befehle() {
@@ -111,6 +119,13 @@ public final class AzbServer {
 
 		Discord.starten();
 		Api.starten(konfig.port);
+		PLAN.scheduleWithFixedDelay(() -> {
+			try {
+				Discord.uebersicht();
+			} catch (Exception e) {
+				log("Übersicht fehlgeschlagen: " + e);
+			}
+		}, 5, 20, TimeUnit.SECONDS);
 		log("Anti-AZB-Server läuft. API auf Port " + konfig.port + ", " + daten.spieler.size() + " Spieler.");
 	}
 

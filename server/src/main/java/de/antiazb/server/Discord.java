@@ -179,6 +179,106 @@ final class Discord {
 		return o;
 	}
 
+	// ================================================================== Übersicht aller Arbeiter
+
+	private static String letzteUebersicht = "";
+
+	/** Legt bei Bedarf die Kategorie "📊 Anti AZB" mit #uebersicht an und aktualisiert die Übersichts-Nachricht. */
+	static synchronized void uebersicht() {
+		AzbServer.Daten d = AzbServer.daten;
+		if (d.uebersichtKanal.isEmpty() || !rest("GET", "/channels/" + d.uebersichtKanal, null).ok()) {
+			JsonArray rechte = new JsonArray();
+			rechte.add(recht(konfig.serverId, 0, "0", "1024"));
+			rechte.add(recht(botId, 1, String.valueOf(1024 | 2048 | 16384 | 65536), "0"));
+			if (d.uebersichtKategorie.isEmpty() || !rest("GET", "/channels/" + d.uebersichtKategorie, null).ok()) {
+				JsonObject k = new JsonObject();
+				k.addProperty("name", "📊 Anti AZB");
+				k.addProperty("type", 4);
+				k.addProperty("position", 0);
+				k.add("permission_overwrites", rechte);
+				d.uebersichtKategorie = erstellen(k);
+			}
+			JsonObject c = new JsonObject();
+			c.addProperty("name", "uebersicht");
+			c.addProperty("type", 0);
+			c.addProperty("topic", "Wer gerade arbeitet – alle Arbeiter auf einen Blick, live");
+			c.addProperty("parent_id", d.uebersichtKategorie);
+			c.add("permission_overwrites", rechte);
+			d.uebersichtKanal = erstellen(c);
+			d.uebersichtNachricht = "";
+			letzteUebersicht = "";
+			AzbServer.speichern();
+		}
+
+		JsonObject embed = uebersichtEmbed();
+		// Nur bearbeiten, wenn sich etwas geändert hat (Zeitstempel ausgenommen)
+		String vergleich = embed.get("fields").toString() + embed.get("description").getAsString();
+		if (vergleich.equals(letzteUebersicht) && !d.uebersichtNachricht.isEmpty()) return;
+		JsonObject body = new JsonObject();
+		body.add("embeds", AzbServer.array(embed));
+		if (!d.uebersichtNachricht.isEmpty() && rest("PATCH", "/channels/" + d.uebersichtKanal + "/messages/" + d.uebersichtNachricht, body).ok()) {
+			letzteUebersicht = vergleich;
+			return;
+		}
+		Antwort a = rest("POST", "/channels/" + d.uebersichtKanal + "/messages", body);
+		if (a.ok()) {
+			d.uebersichtNachricht = text(a.json().getAsJsonObject(), "id");
+			letzteUebersicht = vergleich;
+			AzbServer.speichern();
+		}
+	}
+
+	private static JsonObject uebersichtEmbed() {
+		Map<String, StringBuilder> gruppen = new LinkedHashMap<>();
+		for (String g : new String[]{"arbeitet", "afk", "pause", "frei", "offline"}) gruppen.put(g, new StringBuilder());
+		int gesamt = 0;
+		synchronized (AzbServer.daten) {
+			for (Spieler s : AzbServer.daten.spieler.values()) {
+				if (s.schluesselHash.isEmpty()) continue;
+				gesamt++;
+				JsonObject i = s.info;
+				String z = !s.online() || i == null ? "offline" : text(i, "zustand");
+				if (!gruppen.containsKey(z)) z = "frei";
+				String kanal = s.kanaele.get(PANEL);
+				StringBuilder sb = gruppen.get(z);
+				sb.append("**").append(s.name).append("**");
+				if (kanal != null) sb.append(" <#").append(kanal).append('>');
+				if (i != null) {
+					if (z.equals("arbeitet") || z.equals("afk") || z.equals("pause")) {
+						sb.append(" · Schicht ").append(text(i, "schicht"));
+						if (s.zustandSeit > 0) sb.append(" · seit <t:").append(s.zustandSeit / 1000).append(":R>");
+					}
+					if (!z.equals("offline")) sb.append(" · heute ").append(text(i, "heute"));
+					sb.append(" · offen ").append(text(i, "offen"));
+				}
+				sb.append('\n');
+			}
+		}
+		String[][] titel = {{"arbeitet", "🟢 Arbeitet"}, {"afk", "🟠 AFK"}, {"pause", "🟡 Pause"},
+				{"frei", "⚪ Online, keine Schicht"}, {"offline", "⚫ Offline"}};
+		JsonArray felder = new JsonArray();
+		int arbeiten = 0;
+		for (String[] t : titel) {
+			StringBuilder sb = gruppen.get(t[0]);
+			int anzahl = sb.isEmpty() ? 0 : sb.toString().split("\n").length;
+			if (t[0].equals("arbeitet")) arbeiten = anzahl;
+			JsonObject f = new JsonObject();
+			f.addProperty("name", t[1] + " (" + anzahl + ")");
+			String wert = sb.isEmpty() ? "–" : sb.toString();
+			f.addProperty("value", wert.length() > 1000 ? wert.substring(0, 1000) + "…" : wert);
+			f.addProperty("inline", false);
+			felder.add(f);
+		}
+		JsonObject e = new JsonObject();
+		e.addProperty("title", "📊 Arbeiter-Übersicht");
+		e.addProperty("description", gesamt == 0 ? "Noch keine Arbeiter. Lege einen an mit `/schluessel spieler:Name`."
+				: "**" + arbeiten + " von " + gesamt + "** arbeiten gerade. Aktualisiert sich automatisch.");
+		e.addProperty("color", arbeiten > 0 ? 0x2ECC71 : 0x95A5A6);
+		e.add("fields", felder);
+		e.addProperty("timestamp", java.time.Instant.now().toString());
+		return e;
+	}
+
 	// ================================================================== Nachrichten von der Mod
 
 	static void nachricht(Spieler s, String hook, JsonObject embed) {
