@@ -66,8 +66,6 @@ public final class SchichtManager {
 	private static Map<Item, Integer> invVorher;
 
 	private static boolean menuOeffnen;
-	/** Zeitpunkt, an dem der Bot nach /trennen abgeschaltet wird (0 = nicht geplant). */
-	private static long trennenUm;
 	private static int panelTicks;
 
 	private record Platzierung(BlockPos[] orte, BlockState[] vorher, Block block, int ablauf) {}
@@ -95,7 +93,13 @@ public final class SchichtManager {
 		standMerken();
 		DiscordBot.befehleSetzen(SchichtManager::fernbefehl);
 		DiscordBot.laden();
-		DiscordBot.starten(cfg.botToken, cfg.guildId);
+		if (!cfg.botToken.isEmpty() || !cfg.guildId.isEmpty()) { // alter eigener Bot (bis 1.2.3): Token nicht mehr auf der Platte lassen
+			cfg.botToken = "";
+			cfg.guildId = "";
+			Speicher.speichern(CONFIG, cfg);
+		}
+		if (schluesselFehlt() && DiscordBot.gekoppelt()) DiscordBot.entkoppeln(); // ohne Schlüssel nicht gesperrt lassen
+		DiscordBot.starten(cfg.apiAdresse, cfg.apiSchluessel);
 
 		// Spiel ist mit laufender Schicht abgestürzt -> ab dem letzten Lebenszeichen pausieren.
 		if (s != null && s.status == Status.LAEUFT) {
@@ -119,13 +123,13 @@ public final class SchichtManager {
 
 	public static void start() {
 		if (DiscordBot.vergeben()) {
-			chat("Dein Bot gehört schon einem anderen Spieler. Erstelle einen eigenen Bot und trag dessen Token ein.", ChatFormatting.RED);
+			chat("Dein Schlüssel gehört einem anderen Spieler. Frag einen Admin nach deinem eigenen (/schluessel).", ChatFormatting.RED);
 			MenuScreen.discordTabWaehlen();
 			menuOeffnen();
 			return;
 		}
-		if (tokenFehlt()) {
-			chat("Ohne Discord-Bot-Token kannst du keine Schicht starten. Trag ihn im Menü unter Discord ein.", ChatFormatting.RED);
+		if (schluesselFehlt()) {
+			chat("Ohne Schlüssel vom Admin kannst du keine Schicht starten. Trag Adresse und Schlüssel im Menü unter Discord ein.", ChatFormatting.RED);
 			MenuScreen.discordTabWaehlen();
 			menuOeffnen();
 			return;
@@ -154,7 +158,7 @@ public final class SchichtManager {
 		speichernSchicht();
 
 		chat("Schicht gestartet um " + Zeit.uhrzeit(jetzt) + ". Viel Erfolg!", ChatFormatting.GREEN);
-		if (!kanalAktiv(Hook.HAUPT)) chat("Kein Discord eingerichtet. Trag im Menü (/antiazb → Discord) einen Bot-Token oder Webhook ein.", ChatFormatting.YELLOW);
+		if (!kanalAktiv(Hook.HAUPT)) chat("Kein Discord eingerichtet. Trag im Menü (/antiazb → Discord) Adresse und Schlüssel ein.", ChatFormatting.YELLOW);
 		if (cfg.hauptServer.isEmpty()) chat("Kein Hauptserver gesetzt. Nutze /arbeit hauptserver hier.", ChatFormatting.YELLOW);
 
 		Discord.Nachricht n = Discord.nachricht("🟢 Schicht gestartet",
@@ -475,9 +479,9 @@ public final class SchichtManager {
 		chat(min > 0 ? "Inventar-Bericht alle " + min + " min." : "Inventar-Bericht nur bei Start, Stop und Flags.", ChatFormatting.GREEN);
 	}
 
-	/** Ohne eigenen Bot-Token läuft keine Schicht. */
-	public static boolean tokenFehlt() {
-		return cfg.botToken == null || cfg.botToken.isBlank();
+	/** Ohne Adresse und Schlüssel vom Admin läuft keine Schicht. */
+	public static boolean schluesselFehlt() {
+		return cfg.apiSchluessel == null || cfg.apiSchluessel.isBlank() || cfg.apiAdresse == null || cfg.apiAdresse.isBlank();
 	}
 
 	public static void menuOeffnen() {
@@ -496,19 +500,11 @@ public final class SchichtManager {
 			joinOffen = false;
 			String update = Updater.meldung();
 			if (update != null) chat(update, ChatFormatting.AQUA);
-			if (tokenFehlt()) chat("Anti AZB: Trag zuerst deinen eigenen Discord-Bot-Token ein (/antiazb → Discord). Ohne Token kannst du keine Schicht starten.", ChatFormatting.YELLOW);
+			if (schluesselFehlt()) chat("Anti AZB: Trag zuerst Adresse und Schlüssel vom Admin ein (/antiazb → Discord). Ohne Schlüssel kannst du keine Schicht starten.", ChatFormatting.YELLOW);
 			serverBetreten(p);
 		}
 		if (p != null && istHaupt(aktuellerServer)) letzteHauptPos = position(p);
 		if (++panelTicks % 600 == 0) panelAktualisieren();
-		if (trennenUm > 0 && jetzt() >= trennenUm) {
-			trennenUm = 0;
-			DiscordBot.entkoppeln();
-			cfg.botToken = "";
-			cfg.guildId = "";
-			Speicher.speichern(CONFIG, cfg);
-			chat("Der Discord-Bot wurde von einem Admin getrennt. Du kannst die Optionen wieder selbst einstellen.", ChatFormatting.YELLOW);
-		}
 
 		if (s == null) return;
 		long jetzt = jetzt();
@@ -1011,10 +1007,9 @@ public final class SchichtManager {
 			case "erlaubt" -> "**Immer erlaubt:** Rüstung, Waffen, Werkzeug, Speere, Essen, Tränke, Pfeile, Enderperlen, Wind Charges, Totems, Schild, Elytra\n"
 					+ "**Zusätzlich erlaubt (" + cfg.erlaubteItems.size() + "):** " + kurz(erlaubteNamen());
 			case "trennen" -> {
-				an(Discord.nachricht("🔌 Bot getrennt", "**Admin " + admin + "** hat den Bot von **" + spieler()
-						+ "** getrennt. Der Spieler kann die Optionen jetzt wieder selbst einstellen.", Discord.ORANGE), Hook.HAUPT);
-				trennenUm = jetzt() + 3000; // erst nach der Antwort an Discord abschalten
-				yield "Bot wird getrennt und geht offline. Die Kanäle bleiben bestehen.";
+				an(Discord.nachricht("🔌 Getrennt", "**Admin " + admin + "** hat **" + spieler()
+						+ "** getrennt. Der Schlüssel ist ungültig, der Spieler kann die Optionen wieder selbst einstellen.", Discord.ORANGE), Hook.HAUPT);
+				yield "**" + spieler() + "** wird getrennt. Die Kanäle bleiben bestehen; mit `/schluessel` bekommt er einen neuen Schlüssel.";
 			}
 			case "nachricht" -> {
 				if (p == null) yield "Spieler ist gerade nicht in einer Welt.";
@@ -1199,47 +1194,59 @@ public final class SchichtManager {
 	static void botEingerichtet(String server, boolean neuGekoppelt, boolean tokenGewechselt) {
 		if (neuGekoppelt) {
 			chat("Mit Discord-Server \"" + server + "\" gekoppelt. Deine Optionen stellen ab jetzt Admins in Discord ein.", ChatFormatting.AQUA);
-			an(Discord.nachricht("🔗 Bot gekoppelt", "**" + spieler() + "** ist jetzt mit diesem Server gekoppelt. "
+			an(Discord.nachricht("🔗 Gekoppelt", "**" + spieler() + "** ist jetzt mit diesem Server gekoppelt. "
 					+ "Einstellungen gehen nur noch hier: `/einstellungen`, `/lohn`, `/erlauben`, `/verbieten`, `/hauptserver`.", Discord.GRUEN)
 					.feld("Aktuell", einstellungenText().replace("**Einstellungen von " + spieler() + "**\n", ""), false), Hook.HAUPT);
 		}
 		if (tokenGewechselt) {
-			an(Discord.nachricht("🚩 Bot-Token geändert", "**" + spieler() + "** hat einen neuen Bot-Token eingetragen "
-					+ "(der alte war ungültig oder wurde zurückgesetzt).", Discord.ORANGE), Hook.HAUPT);
+			an(Discord.nachricht("🚩 Schlüssel geändert", "**" + spieler() + "** hat einen neuen Schlüssel eingetragen "
+					+ "(der alte war ungültig).", Discord.ORANGE), Hook.HAUPT);
 		}
 		panelAktualisieren();
 	}
 
-	/** Nur erlaubt, wenn der gekoppelte Bot einen ungültigen Token hat (z. B. zurückgesetzt). */
-	public static String neuerToken(String token) {
-		if (!DiscordBot.tokenUngueltig()) return "§cDer aktuelle Token funktioniert. Ändern geht nur über einen Admin (/trennen).";
-		if (token.isBlank()) return "§cBitte Token eintragen.";
-		cfg.botToken = token.trim();
+	/** Nur erlaubt, wenn der Server den Schlüssel ablehnt (z. B. vom Admin erneuert). */
+	public static String neuerSchluessel(String schluessel) {
+		if (!DiscordBot.schluesselUngueltig() && !DiscordBot.vergeben())
+			return "§cDer aktuelle Schlüssel funktioniert. Ändern geht nur über einen Admin (/trennen).";
+		if (schluessel.isBlank()) return "§cBitte Schlüssel eintragen.";
+		cfg.apiSchluessel = schluessel.trim();
 		Speicher.speichern(CONFIG, cfg);
-		DiscordBot.starten(cfg.botToken, DiscordBot.guildId());
-		return "§aGespeichert. Bot verbindet…";
+		DiscordBot.starten(cfg.apiAdresse, cfg.apiSchluessel);
+		return "§aGespeichert. Verbinde…";
+	}
+
+	/** Ein Admin hat mit /trennen getrennt: Schlüssel löschen, Einstellungen wieder freigeben. */
+	static void vomAdminGetrennt() {
+		DiscordBot.entkoppeln();
+		cfg.apiSchluessel = "";
+		Speicher.speichern(CONFIG, cfg);
+		chat("Ein Admin hat dich vom Discord getrennt. Du kannst die Optionen wieder selbst einstellen.", ChatFormatting.YELLOW);
 	}
 
 	// ================================================================== Speichern aus dem Menü
 
 	/** Speichert die Discord-Einstellungen und startet den Bot neu, wenn nötig. Gibt eine Meldung zurück. */
-	public static String discordSpeichern(String token, String guild, String haupt, String block, String inv) {
-		if (gesperrt()) return "§cGesperrt: Der Bot ist gekoppelt. Trennen kann nur ein Admin mit /trennen.";
+	public static String discordSpeichern(String adresse, String schluessel, String haupt, String block, String inv) {
+		if (gesperrt()) return "§cGesperrt: Du bist mit Discord gekoppelt. Trennen kann nur ein Admin mit /trennen.";
 		String[] urls = {haupt.trim(), block.trim(), inv.trim()};
 		for (String u : urls) if (!u.isEmpty() && !Discord.istGueltig(u)) return "§cUngültige Webhook-URL: " + kurz(u);
-		if (token.isBlank()) return "§cDer Bot-Token ist Pflicht. Ohne ihn kannst du keine Schicht starten.";
-		if (token.trim().length() < 50) return "§cDas sieht nicht wie ein Bot-Token aus (zu kurz).";
-		guild = guild.trim();
-		if (!guild.isEmpty() && !guild.matches("\\d{5,25}")) return "§cDie Server-ID besteht nur aus Ziffern.";
-		boolean neustart = !token.trim().equals(cfg.botToken) || !guild.equals(cfg.guildId) || !DiscordBot.bereit();
-		cfg.botToken = token.trim();
-		cfg.guildId = guild;
+		adresse = adresse.trim().replaceAll("/+$", "");
+		schluessel = schluessel.trim();
+		if (adresse.isEmpty()) return "§cDie Server-Adresse ist Pflicht (vom Admin, z. B. http://1.2.3.4:8080).";
+		if (!adresse.matches("https?://[^\\s/]+(:\\d+)?(/.*)?")) adresse = "http://" + adresse;
+		if (!adresse.matches("https?://[^\\s/]+(:\\d+)?(/.*)?")) return "§cUngültige Adresse. Beispiel: http://1.2.3.4:8080";
+		if (schluessel.isEmpty()) return "§cDer Schlüssel ist Pflicht. Ein Admin erzeugt ihn in Discord mit /schluessel.";
+		if (!schluessel.startsWith("azb_")) return "§cDas ist kein Anti-AZB-Schlüssel (beginnt mit azb_).";
+		boolean neustart = !schluessel.equals(cfg.apiSchluessel) || !adresse.equals(cfg.apiAdresse) || !DiscordBot.bereit();
+		cfg.apiAdresse = adresse;
+		cfg.apiSchluessel = schluessel;
 		cfg.webhookUrl = urls[0];
 		cfg.blockWebhookUrl = urls[1];
 		cfg.inventarWebhookUrl = urls[2];
 		Speicher.speichern(CONFIG, cfg);
-		if (neustart) DiscordBot.starten(cfg.botToken, cfg.guildId);
-		return "§aGespeichert." + (neustart && !cfg.botToken.isEmpty() ? " Bot verbindet…" : "");
+		if (neustart) DiscordBot.starten(cfg.apiAdresse, cfg.apiSchluessel);
+		return "§aGespeichert." + (neustart ? " Verbinde…" : "");
 	}
 
 	/** Speichert die Arbeits-Einstellungen. Lohn und Hauptserver werden wie gewohnt gemeldet. */

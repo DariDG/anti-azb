@@ -81,20 +81,20 @@ public class MenuScreen extends Screen {
 		Einstellungen c = SchichtManager.einstellungen();
 		boolean gesperrt = SchichtManager.gesperrt();
 		if (tab == TAB_DISCORD && gesperrt) {
-			// Gekoppelt: nur bei ungültigem Token darf ein neuer eingetragen werden.
-			if (DiscordBot.tokenUngueltig()) {
-				EditBox token = feld("Neuer Bot-Token", "", "Token aus dem Discord Developer Portal", 120);
-				token.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
-				addRenderableWidget(Button.builder(Component.literal("Neuen Token speichern"),
-						b -> meldung = SchichtManager.neuerToken(felder.get(0).getValue()))
+			// Gekoppelt: nur wenn der Server den Schlüssel ablehnt, darf ein neuer eingetragen werden.
+			if (DiscordBot.schluesselUngueltig() || DiscordBot.vergeben()) {
+				EditBox k = feld("Neuer Schlüssel", "", "vom Admin (Discord: /schluessel)", 120);
+				k.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
+				addRenderableWidget(Button.builder(Component.literal("Neuen Schlüssel speichern"),
+						b -> meldung = SchichtManager.neuerSchluessel(felder.get(0).getValue()))
 						.bounds(x0() + 10, zeileY(1) + 6, 185, 20).build());
 			}
 		} else if (tab == TAB_OPTIONEN && gesperrt) {
 			// nur Anzeige, keine Felder
 		} else if (tab == TAB_DISCORD) {
-			EditBox token = feld("Bot-Token", c.botToken, "Token aus dem Discord Developer Portal", 120);
-			token.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
-			feld("Server-ID (optional)", c.guildId, "leer = Standard-Server " + DiscordBot.STANDARD_SERVER, 25);
+			feld("Server-Adresse", c.apiAdresse, "vom Admin, z. B. http://1.2.3.4:8080", 200);
+			EditBox k = feld("Schlüssel", c.apiSchluessel, "vom Admin (Discord: /schluessel)", 120);
+			k.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
 			feld("Haupt-Webhook (Ersatz)", c.webhookUrl, "nur ohne Bot nötig", 250);
 			feld("Block-Webhook (Ersatz)", c.blockWebhookUrl, "nur ohne Bot nötig", 250);
 			feld("Inventar-Webhook (Ersatz)", c.inventarWebhookUrl, "nur ohne Bot nötig", 250);
@@ -102,15 +102,6 @@ public class MenuScreen extends Screen {
 			addRenderableWidget(Button.builder(Component.literal("Speichern & verbinden"), b -> meldung = SchichtManager.discordSpeichern(
 					felder.get(0).getValue(), felder.get(1).getValue(), felder.get(2).getValue(), felder.get(3).getValue(), felder.get(4).getValue()))
 					.bounds(x0() + 10, y, 185, 20).build());
-			addRenderableWidget(Button.builder(Component.literal("Einladungslink kopieren"), b -> {
-				String link = DiscordBot.einladeLink();
-				if (link.isEmpty()) {
-					meldung = "§cErst Token eintragen und speichern.";
-				} else {
-					minecraft.keyboardHandler.setClipboard(link);
-					meldung = "§aLink kopiert. Im Browser öffnen und den Bot einladen.";
-				}
-			}).bounds(x0() + 205, y, 185, 20).build());
 		} else if (tab == TAB_OPTIONEN) {
 			feld("Hauptserver (Adresse)", c.hauptServer, "z. B. hugosmp.net", 100);
 			feld("Stundenlohn (in Mio)", fmt(c.stundenlohn), "z. B. 1,5 = 1,5 Mio pro Stunde", 20);
@@ -170,20 +161,21 @@ public class MenuScreen extends Screen {
 		if (tab == TAB_DISCORD && gesperrt) {
 			for (int i = 0; i < feldNamen.size(); i++) g.text(font, feldNamen.get(i), x0 + 10, zeileY(i) + 5, GRAU);
 			int y = felder.isEmpty() ? y0 + 10 : zeileY(1) + 34;
-			Component st = Component.literal("Bot: " + DiscordBot.status());
+			Component st = Component.literal("Discord: " + DiscordBot.status());
 			g.textWithWordWrap(font, st, x0 + 10, y, 380, DiscordBot.bereit() ? GRUEN : GELB);
 			y += font.split(st, 380).size() * 9 + 8;
 			g.text(font, "§6Mit Discord gekoppelt (gesperrt)", x0 + 10, y, WEISS);
 			y += 12;
 			for (String zeile : new String[]{
-					"§7Bot-Token, Server und alle Optionen sind jetzt gesperrt.",
+					"§7Adresse, Schlüssel und alle Optionen sind jetzt gesperrt.",
 					"§7Admins stellen alles in Discord ein: /einstellungen, /lohn,",
 					"§7/erlauben, /verbieten, /hauptserver.",
 					"§7Trennen kann nur ein Admin mit /trennen."}) {
 				g.text(font, zeile, x0 + 10, y, GRAU);
 				y += 11;
 			}
-			if (DiscordBot.tokenUngueltig()) g.text(font, "§cDer Token ist ungültig. Trag oben einen neuen ein.", x0 + 10, y + 4, WEISS);
+			if (DiscordBot.schluesselUngueltig() || DiscordBot.vergeben())
+				g.text(font, "§cDer Schlüssel wird abgelehnt. Trag oben einen neuen vom Admin ein.", x0 + 10, y + 4, WEISS);
 			if (!meldung.isEmpty()) g.text(font, meldung, x0 + 10, y + 16, WEISS);
 			return;
 		}
@@ -194,12 +186,12 @@ public class MenuScreen extends Screen {
 			int y = zeileY(felder.size()) + 34;
 			if (tab == TAB_DISCORD) {
 				boolean ok = DiscordBot.bereit();
-				Component st = Component.literal("Bot: " + DiscordBot.status());
+				Component st = Component.literal("Discord: " + DiscordBot.status());
 				g.textWithWordWrap(font, st, x0 + 10, y, 380, ok ? GRUEN : GELB);
 				y += font.split(st, 380).size() * 9 + 4;
-				g.text(font, "§7Mit Bot legt die Mod eine eigene Kategorie mit Kanälen und Admin-Panel an.", x0 + 10, y, GRAU);
+				g.text(font, "§7Adresse und Schlüssel bekommst du vom Admin (Discord: /schluessel Name).", x0 + 10, y, GRAU);
 				y += 11;
-				g.text(font, "§7Der Bot braucht Admin-Rechte (Einladungslink) und läuft nur, solange das Spiel offen ist.", x0 + 10, y, GRAU);
+				g.text(font, "§7Ohne Schlüssel kannst du keine Schicht starten.", x0 + 10, y, GRAU);
 				y += 11;
 			} else {
 				g.text(font, "§7Änderungen an Lohn, Hauptserver und Items werden in Discord gemeldet.", x0 + 10, y, GRAU);

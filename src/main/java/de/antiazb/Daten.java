@@ -31,9 +31,12 @@ public final class Daten {
 		/** Inventar-Berichte und verdächtige Items. */
 		public String inventarWebhookUrl = "";
 
-		/** Eigener Discord-Bot. Wenn gesetzt, ersetzt er die Webhooks. */
+		/** Adresse des Anti-AZB-Servers des Admins, z. B. http://123.45.67.89:8080. */
+		public String apiAdresse = "";
+		/** Schlüssel vom Admin (Discord: /schluessel). Wenn gesetzt, ersetzt der Server die Webhooks. */
+		public String apiSchluessel = "";
+		/** Alt (bis 1.2.3, eigener Bot pro Spieler): wird beim Start gelöscht. */
 		public String botToken = "";
-		/** Discord-Server-ID (leer = der einzige Server, auf dem der Bot ist). */
 		public String guildId = "";
 
 		public int afkSekunden = 60;

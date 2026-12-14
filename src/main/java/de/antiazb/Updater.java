@@ -75,7 +75,7 @@ public final class Updater {
 			for (JsonElement e : rel.getAsJsonArray("assets")) {
 				JsonObject a = e.getAsJsonObject();
 				String name = a.get("name").getAsString();
-				if (name.endsWith(".jar") && !name.contains("sources")) {
+				if (name.endsWith(".jar") && !name.contains("sources") && !name.contains("server")) {
 					url = a.get("browser_download_url").getAsString();
 					break;
 				}

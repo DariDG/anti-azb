@@ -2,40 +2,95 @@
 
 Fabric-Mod für Minecraft 26.2, nur auf dem Client. Sie erfasst Arbeitszeit, Pausen, AFK, Server-Wechsel, Lohn, gesetzte Blöcke und das Inventar und dokumentiert alles in Discord.
 
-## Installation
-1. Die neueste `anti-azb-*.jar` unter [Releases](../../releases) herunterladen.
-2. Zusammen mit der **Fabric API** für 26.2 in den `mods`-Ordner legen.
-3. Danach aktualisiert sich die Mod selbst: Beim Spielstart lädt sie ein neueres Release herunter, ab dem nächsten Start läuft die neue Version.
+Ein zentraler **Anti-AZB-Server** läuft beim Admin, z. B. auf einem VPS. Er besteht aus einem einzigen Discord-Bot und einer kleinen API. Die Mods der Spieler schicken ihre Daten an diese API. Den Bot-Token kennt nur der Server. Spieler tragen nur die Server-Adresse und ihren persönlichen Schlüssel ein.
 
-## Discord-Bot einrichten (jeder Spieler hat einen eigenen Bot)
-1. Im [Discord Developer Portal](https://discord.com/developers/applications) auf **New Application** klicken, dann unter **Bot** den Token kopieren.
-2. Im Spiel `/antiazb` öffnen, zum Tab **Discord** gehen, den Token eintragen und **Speichern & verbinden** drücken. Die Server-ID ist schon voreingestellt.
-3. **Einladungslink kopieren** drücken, den Link im Browser öffnen und den Bot auf den Discord-Server einladen. Er braucht Admin-Rechte.
-4. Noch einmal **Speichern & verbinden** drücken. Der Bot legt die Kategorie `📋 <Spieler>` mit diesen Kanälen an:
-   - `#arbeitszeit`: Start, Pause, AFK, Server-Wechsel, Verwarnungen, Lohn
-   - `#bloecke`: Block-Bericht jede Minute
-   - `#inventar`: Inventar-Berichte und verdächtige Items
-   - `#admin-panel`: Live-Übersicht mit dem offenen Lohn und Buttons (Ausgezahlt/Reset, Verwarnungen zurücksetzen, Pause, Stop …)
+## Für Spieler
+1. Die neueste `anti-azb-X.jar` unter [Releases](../../releases) herunterladen. Das ist **nicht** die `anti-azb-server-…jar`.
+2. Zusammen mit der **Fabric API** für 26.2 in den `mods`-Ordner legen. Danach aktualisiert sich die Mod selbst.
+3. Vom Admin die **Server-Adresse** und den **Schlüssel** holen.
+4. Im Spiel `/antiazb` → Tab **Discord** öffnen, beides eintragen und **Speichern & verbinden** drücken.
 
-Die Kategorie sehen nur Admins. Die Slash-Befehle (`/status`, `/auszahlen`, `/lohn`, `/verwarnen`, `/erlauben` …) können nur Admins benutzen.
-Der Bot läuft nur, solange das Spiel des Spielers offen ist.
+Ohne Schlüssel lässt sich keine Schicht starten. Jeder Schlüssel gehört genau einem Minecraft-Namen.
 
-### Nach dem Koppeln
-Sobald sich der Bot einmal erfolgreich verbunden hat, ist er **gekoppelt**:
-- Im Spiel lassen sich Bot-Token, Server, Webhooks und alle Optionen nicht mehr ändern. Das Menü zeigt sie nur noch an.
-- Admins stellen alles in Discord ein:
-  - `/einstellungen` ohne Optionen zeigt den aktuellen Stand.
-  - Mit Optionen wird geändert, z. B. `/einstellungen lohn:1,5 afk:120 hauptserver:hugosmp.net`.
-  - Dazu kommen `/lohn`, `/erlauben`, `/verbieten`, `/erlaubt` und `/hauptserver`.
-- `/trennen` hebt die Kopplung auf. Danach geht der Bot offline, und der Spieler kann wieder alles selbst einstellen.
-- Ist der Token ungültig (z. B. im Developer Portal zurückgesetzt), darf der Spieler einen neuen eintragen. Das wird in Discord geflaggt.
+## Für Admins: Server auf einem VPS einrichten
+
+### 1. Discord-Bot erstellen (einmal)
+1. Im [Discord Developer Portal](https://discord.com/developers/applications) auf **New Application** klicken, dann unter **Bot** auf **Reset Token** und den Token kopieren.
+2. In Discord die **Server-ID** kopieren: Einstellungen → Erweitert → Entwicklermodus an, dann Rechtsklick auf den Server → **Server-ID kopieren**.
+
+### 2. Java 25 auf dem VPS installieren (Ubuntu/Debian)
+```
+sudo apt install -y wget gpg
+wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/adoptium.gpg > /dev/null
+echo "deb https://packages.adoptium.net/artifactory/deb $(awk -F= '/^VERSION_CODENAME/{print$2}' /etc/os-release) main" | sudo tee /etc/apt/sources.list.d/adoptium.list
+sudo apt update && sudo apt install -y temurin-25-jdk
+```
+
+### 3. Server starten
+```
+sudo mkdir -p /opt/anti-azb && cd /opt/anti-azb
+sudo wget -O anti-azb-server.jar https://github.com/DariDG/anti-azb/releases/latest/download/anti-azb-server-X.jar
+sudo java -jar anti-azb-server.jar
+```
+Statt `X` die aktuelle Versionsnummer aus den Releases einsetzen.
+
+Beim ersten Start entsteht `config.json`. Darin eintragen:
+
+| Feld | Inhalt |
+| --- | --- |
+| `botToken` | Token aus Schritt 1 |
+| `serverId` | Discord-Server-ID |
+| `port` | Port der API, Standard `8080` |
+| `oeffentlicheAdresse` | z. B. `http://123.45.67.89:8080`, das sehen Admins bei `/schluessel` |
+
+Dann den Port freigeben (`sudo ufw allow 8080/tcp`) und erneut `sudo java -jar anti-azb-server.jar` starten. Solange der Bot noch nicht auf dem Discord-Server ist, gibt der Server einen **Einladungslink** aus. Diesen öffnen und den Bot mit **Administrator** einladen.
+
+### 4. Dauerhaft laufen lassen (systemd)
+```
+sudo tee /etc/systemd/system/anti-azb.service > /dev/null <<'EOF'
+[Unit]
+Description=Anti AZB Server
+After=network-online.target
+
+[Service]
+WorkingDirectory=/opt/anti-azb
+ExecStart=/usr/bin/java -jar /opt/anti-azb/anti-azb-server.jar
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl enable --now anti-azb
+```
+Logs ansehen: `journalctl -u anti-azb -f`
+
+### 5. Spieler anlegen
+In Discord `/schluessel spieler:<Minecraft-Name>` eingeben. Der Server legt die Kategorie `📋 <Name>` an mit `#arbeitszeit`, `#bloecke`, `#inventar` und `#admin-panel`. Du bekommst den Schlüssel und die Adresse, nur für dich sichtbar. Beides gibst du dem Spieler. Ein neuer `/schluessel` für denselben Namen macht den alten ungültig.
+
+## Discord-Befehle (nur Admins)
+| Befehl | Wirkung |
+| --- | --- |
+| `/schluessel spieler:Name` | Spieler anlegen bzw. neuen Schlüssel erzeugen |
+| `/spieler` | alle Spieler mit Online-Status |
+| `/status`, `/auszahlen`, `/inventar` | Stand, Lohn auszahlen, Inventar senden |
+| `/einstellungen lohn:1,5 afk:120 hauptserver:server.net` | Einstellungen ändern (ohne Optionen: anzeigen) |
+| `/lohn`, `/erlauben`, `/verbieten`, `/erlaubt`, `/hauptserver` | einzelne Einstellungen |
+| `/verwarnen`, `/verwarnungen-reset`, `/pause`, `/weiter`, `/stop`, `/nachricht` | Spieler steuern |
+| `/trennen` | Schlüssel ungültig machen; der Spieler kann wieder alles selbst einstellen |
+
+Alle Befehle außer `/schluessel` und `/spieler` benutzt man in einem Kanal des Spielers. Sie wirken nur, solange sein Spiel läuft.
+
+Sobald ein Spieler verbunden ist, sind seine Optionen im Spiel **gesperrt** und werden nur noch in Discord eingestellt.
 
 ### Stundenlohn
-Der Lohn wird in **Millionen** angegeben: `1,5` = 1,5 Mio pro Stunde. Diese Schreibweisen gehen auch: `1,5 Mio`, `1,5m`, `250k` oder der volle Betrag wie `1.500.000`.
+Der Lohn wird in **Millionen** angegeben: `1,5` = 1,5 Mio pro Stunde. Diese Schreibweisen gehen auch: `1,5 Mio`, `1,5m`, `250k` oder `1.500.000`.
+
+### Sicherheit
+Die API läuft über einfaches HTTP. Wer den Verkehr mitschneiden kann, sieht die Schlüssel. Für Verschlüsselung brauchst du eine Domain und einen Reverse-Proxy wie [Caddy](https://caddyserver.com) vor Port 8080. Die Spieler tragen dann `https://deine-domain` als Adresse ein.
 
 ## Neue Version veröffentlichen
 ```
-git tag v1.2.0
-git push origin v1.2.0
+git tag v1.3.0
+git push origin v1.3.0
 ```
-GitHub Actions baut daraus die Jar und legt das Release an.
+GitHub Actions baut Mod und Server und legt das Release an.
