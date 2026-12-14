@@ -89,7 +89,7 @@ public class MenuScreen extends Screen {
 		} else if (tab == TAB_DISCORD) {
 			EditBox token = feld("Bot-Token", c.botToken, "Token aus dem Discord Developer Portal", 120);
 			token.addFormatter((text, pos) -> FormattedCharSequence.forward("•".repeat(text.length()), Style.EMPTY));
-			feld("Server-ID (optional)", c.guildId, "nur nötig, wenn der Bot auf mehreren Servern ist", 25);
+			feld("Server-ID (optional)", c.guildId, "leer = Standard-Server " + DiscordBot.STANDARD_SERVER, 25);
 			feld("Haupt-Webhook (Ersatz)", c.webhookUrl, "nur ohne Bot nötig", 250);
 			feld("Block-Webhook (Ersatz)", c.blockWebhookUrl, "nur ohne Bot nötig", 250);
 			feld("Inventar-Webhook (Ersatz)", c.inventarWebhookUrl, "nur ohne Bot nötig", 250);

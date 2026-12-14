@@ -9,7 +9,7 @@ Fabric-Mod für Minecraft 26.2, nur auf dem Client. Sie erfasst Arbeitszeit, Pau
 
 ## Discord-Bot einrichten (jeder Spieler hat einen eigenen Bot)
 1. Im [Discord Developer Portal](https://discord.com/developers/applications) auf **New Application** klicken, dann unter **Bot** den Token kopieren.
-2. Im Spiel `/antiazb` öffnen, zum Tab **Discord** gehen, den Token eintragen und **Speichern & verbinden** drücken.
+2. Im Spiel `/antiazb` öffnen, zum Tab **Discord** gehen, den Token eintragen und **Speichern & verbinden** drücken. Die Server-ID ist schon voreingestellt.
 3. **Einladungslink kopieren** drücken, den Link im Browser öffnen und den Bot auf den Discord-Server einladen. Er braucht Admin-Rechte.
 4. Noch einmal **Speichern & verbinden** drücken. Der Bot legt die Kategorie `📋 <Spieler>` mit diesen Kanälen an:
    - `#arbeitszeit`: Start, Pause, AFK, Server-Wechsel, Verwarnungen, Lohn

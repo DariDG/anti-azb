@@ -36,6 +36,8 @@ public final class DiscordBot {
 	/** Administrator: der Bot braucht das Recht, Kanäle und Berechtigungen anzulegen. */
 	private static final String EINLADE_RECHTE = "8";
 	private static final long ADMIN = 8L;
+	/** Standard-Discord-Server (wird benutzt, wenn im Menü keine Server-ID eingetragen ist). */
+	public static final String STANDARD_SERVER = "1524556721526276207";
 
 	/** Kanalname je Webhook-Art. */
 	private static final Map<Hook, String> KANAL = Map.of(Hook.HAUPT, "arbeitszeit", Hook.BLOCK, "bloecke", Hook.INVENTAR, "inventar");
@@ -125,8 +127,10 @@ public final class DiscordBot {
 	}
 
 	public static String einladeLink() {
+		String server = daten.gekoppelt && !daten.guildId.isEmpty() ? daten.guildId : STANDARD_SERVER;
 		return appId.isEmpty() ? "" : "https://discord.com/oauth2/authorize?client_id=" + appId
-				+ "&scope=bot%20applications.commands&permissions=" + EINLADE_RECHTE;
+				+ "&scope=bot%20applications.commands&permissions=" + EINLADE_RECHTE
+				+ "&guild_id=" + server + "&disable_guild_select=true";
 	}
 
 	/** Startet (oder startet neu) mit diesem Token. Leerer Token = Bot aus. */
@@ -200,8 +204,9 @@ public final class DiscordBot {
 
 	private static void einrichten(int gen, String guildWunsch) {
 		try {
-			// Ein gekoppelter Bot bleibt auf seinem Server.
+			// Ein gekoppelter Bot bleibt auf seinem Server, sonst gilt der Standard-Server.
 			if (daten.gekoppelt && !daten.guildId.isEmpty()) guildWunsch = daten.guildId;
+			if (guildWunsch.isEmpty()) guildWunsch = STANDARD_SERVER;
 
 			Antwort ich = rest("GET", "/users/@me", null);
 			if (ich.code == 401) {
@@ -242,7 +247,7 @@ public final class DiscordBot {
 				if (gefunden == null) {
 					fehlerMitNeuversuch(gen, guildWunsch, guilds.isEmpty()
 							? "Bot ist auf keinem Discord-Server. Mit dem Einladungslink einladen."
-							: "Bot ist nicht auf dem Server mit der eingetragenen ID. Server-ID prüfen oder Bot dorthin einladen.");
+							: "Bot ist noch nicht auf dem Discord-Server (ID " + guildWunsch + "). Mit dem Einladungslink einladen.");
 					return;
 				}
 			}
