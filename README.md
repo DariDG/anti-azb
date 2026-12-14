@@ -9,7 +9,7 @@ Ein zentraler **Anti-AZB-Server** läuft beim Admin, z. B. auf einem VPS. Er bes
 ## Für Spieler
 1. Unter [Releases](../../releases) die passende Jar herunterladen, **nicht** die `anti-azb-server-…jar`:
    - Minecraft 26.2: `anti-azb-X.jar`
-   - Minecraft 1.21.11: `anti-azb-X-mc1.21.11.jar`
+   - Minecraft 1.21.11: `anti-azb-mc1.21.11-X.jar`
 2. Zusammen mit der **Fabric API** für dieselbe Minecraft-Version in den `mods`-Ordner legen. Danach aktualisiert sich die Mod selbst und bleibt bei ihrer Minecraft-Version.
 3. Vom Admin die **Server-Adresse** und den **Schlüssel** holen.
 4. Im Spiel `/antiazb` → Tab **Discord** öffnen, beides eintragen und **Speichern & verbinden** drücken.

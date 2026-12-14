@@ -5,10 +5,12 @@ plugins {
 }
 
 def mc = '1.21.11'
-version = "${rootProject.version}-mc${mc}"
+// Dateiname anti-azb-mc1.21.11-X.jar: sortiert in GitHub-Releases hinter anti-azb-X.jar (26.2),
+// ältere Mod-Versionen nehmen beim Update die erste Jar.
+version = "${rootProject.version}"
 
 base {
-	archivesName = "anti-azb"
+	archivesName = "anti-azb-mc${mc}"
 }
 
 repositories {

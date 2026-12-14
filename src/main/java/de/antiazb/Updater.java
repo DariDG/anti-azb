@@ -48,10 +48,10 @@ public final class Updater {
 			ModContainer mod = FabricLoader.getInstance().getModContainer("antiazb").orElse(null);
 			if (mod == null) return;
 			String aktuell = mod.getMetadata().getVersion().getFriendlyString().replaceFirst("-mc.*$", "");
-			// Jar für diese Minecraft-Version: "anti-azb-X.jar" (26.2) oder "anti-azb-X-mc1.21.11.jar"
+			// Jar für diese Minecraft-Version: "anti-azb-X.jar" (26.2) oder "anti-azb-mc1.21.11-X.jar"
 			String mc = FabricLoader.getInstance().getModContainer("minecraft")
 					.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
-			String endung = mc.startsWith("1.") ? "-mc" + mc + ".jar" : null;
+			String kennung = mc.startsWith("1.") ? "anti-azb-mc" + mc + "-" : null;
 			Path jar = mod.getOrigin().getPaths().isEmpty() ? null : mod.getOrigin().getPaths().get(0);
 			if (jar == null || !Files.isRegularFile(jar) || !jar.toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
 				AntiAzbMod.LOG.info("Updater: keine Jar (Entwicklungsumgebung), überspringe.");
@@ -80,7 +80,7 @@ public final class Updater {
 				JsonObject a = e.getAsJsonObject();
 				String name = a.get("name").getAsString();
 				if (!name.endsWith(".jar") || name.contains("sources") || name.contains("server")) continue;
-				if (endung == null ? !name.contains("-mc") : name.endsWith(endung)) {
+				if (kennung == null ? !name.contains("-mc") : name.startsWith(kennung)) {
 					url = a.get("browser_download_url").getAsString();
 					dateiname = name;
 					break;
