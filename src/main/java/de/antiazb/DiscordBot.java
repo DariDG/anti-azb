@@ -38,6 +38,8 @@ public final class DiscordBot {
 	private static final long ADMIN = 8L;
 	/** Standard-Discord-Server (wird benutzt, wenn im Menü keine Server-ID eingetragen ist). */
 	public static final String STANDARD_SERVER = "1524556721526276207";
+	/** Die zuletzt im Menü eingetragene Server-ID (für den Einladungslink). */
+	private static volatile String wunschServer = "";
 
 	/** Kanalname je Webhook-Art. */
 	private static final Map<Hook, String> KANAL = Map.of(Hook.HAUPT, "arbeitszeit", Hook.BLOCK, "bloecke", Hook.INVENTAR, "inventar");
@@ -127,7 +129,9 @@ public final class DiscordBot {
 	}
 
 	public static String einladeLink() {
-		String server = daten.gekoppelt && !daten.guildId.isEmpty() ? daten.guildId : STANDARD_SERVER;
+		// Gekoppelter Server > im Menü eingetragene Server-ID > Standard-Server
+		String server = daten.gekoppelt && !daten.guildId.isEmpty() ? daten.guildId
+				: !wunschServer.isEmpty() ? wunschServer : STANDARD_SERVER;
 		return appId.isEmpty() ? "" : "https://discord.com/oauth2/authorize?client_id=" + appId
 				+ "&scope=bot%20applications.commands&permissions=" + EINLADE_RECHTE
 				+ "&guild_id=" + server + "&disable_guild_select=true";
@@ -137,6 +141,7 @@ public final class DiscordBot {
 	public static synchronized void starten(String neuerToken, String guildWunsch) {
 		stoppenIntern();
 		token = neuerToken == null ? "" : neuerToken.trim();
+		wunschServer = guildWunsch == null ? "" : guildWunsch.trim();
 		if (token.isEmpty()) {
 			status = "Kein Bot-Token eingetragen";
 			return;
