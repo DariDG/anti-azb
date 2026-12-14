@@ -154,8 +154,9 @@ public class MenuScreen extends Screen {
 			int y = zeileY(felder.size()) + 34;
 			if (tab == TAB_DISCORD) {
 				boolean ok = DiscordBot.bereit();
-				g.text(font, "Bot: " + DiscordBot.status(), x0 + 10, y, ok ? GRUEN : GELB);
-				y += 12;
+				Component st = Component.literal("Bot: " + DiscordBot.status());
+				g.textWithWordWrap(font, st, x0 + 10, y, 380, ok ? GRUEN : GELB);
+				y += font.split(st, 380).size() * 9 + 4;
 				g.text(font, "§7Mit Bot legt die Mod eine eigene Kategorie mit Kanälen und Admin-Panel an.", x0 + 10, y, GRAU);
 				y += 11;
 				g.text(font, "§7Der Bot braucht Admin-Rechte (Einladungslink) und läuft nur, solange das Spiel offen ist.", x0 + 10, y, GRAU);

@@ -181,19 +181,45 @@ public final class DiscordBot {
 			botId = ich.json().getAsJsonObject().get("id").getAsString();
 			appId = rest("GET", "/oauth2/applications/@me", null).json().getAsJsonObject().get("id").getAsString();
 
-			// Server bestimmen
-			String guild = guildWunsch;
-			if (guild.isEmpty()) {
-				JsonArray guilds = rest("GET", "/users/@me/guilds", null).json().getAsJsonArray();
+			// Server bestimmen und prüfen, ob der Bot dort ist und Admin-Rechte hat
+			Antwort gl = rest("GET", "/users/@me/guilds", null);
+			if (!gl.ok()) {
+				fehlerMitNeuversuch(gen, guildWunsch, "Serverliste nicht abrufbar (HTTP " + gl.code + ").");
+				return;
+			}
+			JsonArray guilds = gl.json().getAsJsonArray();
+			JsonObject gefunden = null;
+			if (guildWunsch.isEmpty()) {
 				if (guilds.isEmpty()) {
-					fehler(gen, "Bot ist auf keinem Discord-Server. Lade ihn mit dem Einladungslink ein.");
+					fehlerMitNeuversuch(gen, guildWunsch, "Bot ist auf keinem Discord-Server. Mit dem Einladungslink einladen.");
 					return;
 				}
 				if (guilds.size() > 1) {
-					fehler(gen, "Bot ist auf mehreren Servern. Trag die Server-ID im Menü ein.");
+					fehler(gen, "Bot ist auf " + guilds.size() + " Servern. Trag die Server-ID im Menü ein.");
 					return;
 				}
-				guild = guilds.get(0).getAsJsonObject().get("id").getAsString();
+				gefunden = guilds.get(0).getAsJsonObject();
+			} else {
+				for (JsonElement e : guilds) {
+					if (guildWunsch.equals(e.getAsJsonObject().get("id").getAsString())) gefunden = e.getAsJsonObject();
+				}
+				if (gefunden == null) {
+					fehlerMitNeuversuch(gen, guildWunsch, guilds.isEmpty()
+							? "Bot ist auf keinem Discord-Server. Mit dem Einladungslink einladen."
+							: "Bot ist nicht auf dem Server mit der eingetragenen ID. Server-ID prüfen oder Bot dorthin einladen.");
+					return;
+				}
+			}
+			String guild = gefunden.get("id").getAsString();
+			String guildName = gefunden.has("name") ? gefunden.get("name").getAsString() : guild;
+			long rechte = 0;
+			try {
+				rechte = Long.parseLong(gefunden.get("permissions").getAsString());
+			} catch (Exception ignored) {}
+			if ((rechte & ADMIN) == 0) {
+				fehlerMitNeuversuch(gen, guildWunsch, "Bot hat auf \"" + guildName
+						+ "\" keine Admin-Rechte. Gib der Bot-Rolle \"Administrator\" oder lade ihn mit dem Link neu ein.");
+				return;
 			}
 			if (!guild.equals(daten.guildId)) {
 				daten = new BotDaten();
@@ -207,14 +233,26 @@ public final class DiscordBot {
 			verbinden(gen);
 		} catch (Exception e) {
 			AntiAzbMod.LOG.error("Bot-Einrichtung fehlgeschlagen", e);
-			fehler(gen, "Fehler bei der Einrichtung: " + e.getMessage());
+			fehlerMitNeuversuch(gen, guildWunsch, "Fehler bei der Einrichtung: " + e.getMessage());
 		}
+	}
+
+	/** Zeigt den Fehler und versucht es in 30 s automatisch nochmal (z. B. nachdem der Bot eingeladen wurde). */
+	private static void fehlerMitNeuversuch(int gen, String guildWunsch, String text) {
+		fehler(gen, text + " Neuer Versuch in 30 s…");
+		if (gen != generation || !aktiv) return;
+		PLAN.schedule(() -> {
+			if (gen == generation && aktiv) {
+				status = "Versuche erneut…";
+				REST.submit(() -> einrichten(gen, guildWunsch));
+			}
+		}, 30, TimeUnit.SECONDS);
 	}
 
 	private static void kanaeleAnlegen(String guild) {
 		String spieler = SchichtManager.spieler();
 		Antwort liste = rest("GET", "/guilds/" + guild + "/channels", null);
-		if (liste.code == 403) throw new IllegalStateException("Dem Bot fehlen Rechte. Lade ihn mit dem Einladungslink neu ein.");
+		if (!liste.ok()) throw new IllegalStateException("Kanalliste nicht abrufbar (HTTP " + liste.code + "). Hat der Bot Admin-Rechte?");
 		Map<String, JsonObject> vorhanden = new LinkedHashMap<>();
 		for (JsonElement e : liste.json().getAsJsonArray()) {
 			JsonObject c = e.getAsJsonObject();
@@ -324,10 +362,14 @@ public final class DiscordBot {
 		return o;
 	}
 
+	private static volatile String letzterFehler = "";
+
 	private static void fehler(int gen, String text) {
 		if (gen != generation) return;
 		status = text;
 		bereit = false;
+		if (text.equals(letzterFehler)) return;
+		letzterFehler = text;
 		AntiAzbMod.LOG.warn("Discord-Bot: {}", text);
 		Minecraft.getInstance().execute(() -> SchichtManager.chat("Discord-Bot: " + text, net.minecraft.ChatFormatting.RED));
 	}
@@ -453,6 +495,7 @@ public final class DiscordBot {
 						bereit = true;
 						String name = m.getAsJsonObject("d").getAsJsonObject("user").get("username").getAsString();
 						status = "Verbunden als " + name;
+						letzterFehler = "";
 						java.util.List<Map.Entry<Hook, JsonObject>> nachholen;
 						synchronized (WARTEND) {
 							nachholen = new java.util.ArrayList<>(WARTEND);
