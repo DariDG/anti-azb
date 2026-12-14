@@ -288,7 +288,7 @@ final class Discord {
 
 	private static JsonObject uebersichtEmbed() {
 		Map<String, StringBuilder> gruppen = new LinkedHashMap<>();
-		for (String g : new String[]{"arbeitet", "afk", "pause", "frei", "offline"}) gruppen.put(g, new StringBuilder());
+		for (String g : new String[]{"arbeitet", "weg", "afk", "pause", "frei", "offline"}) gruppen.put(g, new StringBuilder());
 		int gesamt = 0;
 		synchronized (AzbServer.daten) {
 			for (Spieler s : AzbServer.daten.spieler.values()) {
@@ -302,7 +302,7 @@ final class Discord {
 				sb.append("**").append(s.name).append("**");
 				if (kanal != null) sb.append(" <#").append(kanal).append('>');
 				if (i != null) {
-					if (z.equals("arbeitet") || z.equals("afk") || z.equals("pause")) {
+					if (z.equals("arbeitet") || z.equals("weg") || z.equals("afk") || z.equals("pause")) {
 						sb.append(" · Schicht ").append(text(i, "schicht"));
 						if (s.zustandSeit > 0) sb.append(" · seit <t:").append(s.zustandSeit / 1000).append(":R>");
 					}
@@ -312,7 +312,7 @@ final class Discord {
 				sb.append('\n');
 			}
 		}
-		String[][] titel = {{"arbeitet", "🟢 Arbeitet"}, {"afk", "🟠 AFK"}, {"pause", "🟡 Pause"},
+		String[][] titel = {{"arbeitet", "🟢 Arbeitet"}, {"weg", "🔴 Weggeteleportiert (Zeit steht)"}, {"afk", "🟠 AFK"}, {"pause", "🟡 Pause"},
 				{"frei", "⚪ Online, keine Schicht"}, {"offline", "⚫ Offline"}};
 		JsonArray felder = new JsonArray();
 		int arbeiten = 0;
@@ -385,7 +385,10 @@ final class Discord {
 				zahl("afk", "AFK nach so vielen Sekunden (10–3600)", 10, 3600),
 				zahl("erinnerung", "Pausen-Erinnerung in Minuten (0 = aus)", 0, 1440),
 				zahl("blockbericht", "Block-Bericht alle X Sekunden (30–3600)", 30, 3600),
-				zahl("invbericht", "Inventar-Bericht alle X Minuten (0 = nur Start/Stop/Flags)", 0, 1440)));
+				zahl("invbericht", "Inventar-Bericht alle X Minuten (0 = nur Start/Stop/Flags)", 0, 1440),
+				zahl("teleport", "Teleport ab so vielen Blöcken = Arbeitszeitbetrug (0 = aus)", 0, 1000000),
+				zahl("rueckkehr", "Zeit läuft wieder in diesem Umkreis um den Arbeitspunkt", 10, 10000)));
+		l.add(befehl("arbeitspunkt", "Arbeitspunkt auf die aktuelle Position des Spielers setzen"));
 		l.add(befehl("erlaubt", "Erlaubte Items anzeigen"));
 		l.add(befehl("trennen", "Spieler trennen: Schlüssel wird ungültig, er kann im Spiel wieder alles selbst einstellen"));
 		l.add(befehl("erlauben", "Item erlauben", option(3, "item", "Item-ID, z. B. minecraft:oak_planks", true)));

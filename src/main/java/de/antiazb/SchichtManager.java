@@ -50,6 +50,8 @@ public final class SchichtManager {
 	private static double lx, ly, lz;
 	private static float lyaw, lpitch;
 	private static long letzteAktivitaet;
+	/** Spieler war tot: der nächste große Sprung ist der Respawn, kein Teleport. */
+	private static boolean gestorben;
 	private static int ticks;
 
 	// Berichte
@@ -111,6 +113,11 @@ public final class SchichtManager {
 			if (s.afkSeit > 0) {
 				s.afkMs += Math.max(0, ende - s.afkSeit);
 				s.afkSeit = 0;
+			}
+			if (s.wegSeit > 0) {
+				s.wegMs += Math.max(0, ende - s.wegSeit);
+				s.wegSeit = 0;
+				s.wegOffen = true;
 			}
 			s.status = Status.PAUSE;
 			s.pauseSeit = ende;
@@ -186,6 +193,11 @@ public final class SchichtManager {
 		}
 		long jetzt = jetzt();
 		afkBeenden(jetzt, false);
+		if (s.wegSeit > 0) {
+			s.wegMs += jetzt - s.wegSeit;
+			s.wegSeit = 0;
+			s.wegOffen = true;
+		}
 		s.status = Status.PAUSE;
 		s.pauseSeit = jetzt;
 		s.autoPause = automatisch;
@@ -217,6 +229,14 @@ public final class SchichtManager {
 		s.arbeitetSeit = jetzt;
 		s.erinnerungenGesendet = 0;
 		arbeitAufnehmen(jetzt);
+		if (s.wegOffen) {
+			// Vor der Pause weggeteleportiert: Zeit läuft erst wieder am Arbeitspunkt.
+			s.wegOffen = false;
+			s.wegSeit = jetzt;
+			chat("Du bist noch nicht zurück am Arbeitspunkt (" + arbeitspunkt() + "). Die Zeit läuft erst dort weiter.", ChatFormatting.RED);
+		} else {
+			s.hatArbeitspunkt = false; // nach der Pause gilt die aktuelle Position
+		}
 		speichernSchicht();
 
 		chat("Weiter geht's! Pause dauerte " + Zeit.dauer(dauer) + ".", ChatFormatting.GREEN);
@@ -232,6 +252,10 @@ public final class SchichtManager {
 		}
 		long jetzt = jetzt();
 		afkBeenden(jetzt, false);
+		if (s.wegSeit > 0) {
+			s.wegMs += jetzt - s.wegSeit;
+			s.wegSeit = 0;
+		}
 		if (s.status == Status.PAUSE) {
 			s.pausenMs += jetzt - s.pauseSeit;
 			s.status = Status.LAEUFT;
@@ -247,6 +271,7 @@ public final class SchichtManager {
 		e.nettoMs = netto;
 		e.pausenMs = s.pausenMs;
 		e.afkMs = s.afkMs;
+		e.wegMs = s.wegMs;
 		e.bloeckeAbgebaut = s.bloeckeAbgebaut;
 		e.bloeckeGesetzt = s.bloeckeGesetzt;
 		e.stundenlohn = cfg.stundenlohn;
@@ -268,6 +293,7 @@ public final class SchichtManager {
 				.feld("Netto-Arbeitszeit", "**" + Zeit.dauer(netto) + "**", true)
 				.feld("Pausen", s.pausenAnzahl + "× · " + Zeit.dauer(s.pausenMs), true)
 				.feld("AFK (abgezogen)", s.afkAnzahl + "× · " + Zeit.dauer(s.afkMs), true)
+				.feld("Weggeteleportiert (abgezogen)", s.wegAnzahl + "× · " + Zeit.dauer(s.wegMs), true)
 				.feld("Produktivität", prozent + " % " + bewertung(prozent), true)
 				.feld("Blöcke", s.bloeckeAbgebaut + " abgebaut · " + s.bloeckeGesetzt + " gesetzt", false);
 		if (!s.gesetztNachArt.isEmpty()) n.feld("Meiste gesetzte Blöcke", artenListe(netto, 5), false);
@@ -532,6 +558,9 @@ public final class SchichtManager {
 			aktivitaet();
 		}
 		lx = x; ly = y; lz = z; lyaw = yaw; lpitch = pitch;
+
+		teleportPruefen(p, jetzt);
+		if (s.wegSeit > 0) return; // weggeteleportiert: kein AFK, keine Berichte, Zeit steht
 
 		if (s.afkSeit == 0 && jetzt - letzteAktivitaet >= cfg.afkSekunden * 1000L) {
 			s.afkSeit = letzteAktivitaet;
@@ -833,6 +862,128 @@ public final class SchichtManager {
 		}
 	}
 
+	// ================================================================== Wegteleportieren
+
+	/** Position in Oberwelt-Blöcken (Nether × 8), damit Portale nicht als Teleport zählen. */
+	private static double[] oberwelt(LocalPlayer p) {
+		String dim = dimension(p);
+		double f = dim.equals("minecraft:the_nether") ? 8 : 1;
+		return new double[]{p.getX() * f, p.getZ() * f};
+	}
+
+	private static String dimension(LocalPlayer p) {
+		return p.level().dimension().identifier().toString();
+	}
+
+	/** Abstand zum Arbeitspunkt; das Ende zählt immer als weit weg (außer man arbeitet dort). */
+	private static double abstandArbeitspunkt(LocalPlayer p) {
+		String dim = dimension(p);
+		boolean ende = dim.equals("minecraft:the_end"), punktEnde = s.arbeitDim.equals("minecraft:the_end");
+		if (ende != punktEnde) return Double.MAX_VALUE;
+		double[] o = oberwelt(p);
+		return Math.hypot(o[0] - s.arbeitX, o[1] - s.arbeitZ);
+	}
+
+	private static void arbeitspunktSetzen(LocalPlayer p) {
+		double[] o = oberwelt(p);
+		s.arbeitX = o[0];
+		s.arbeitZ = o[1];
+		s.arbeitDim = dimension(p);
+		s.hatArbeitspunkt = true;
+	}
+
+	static String arbeitspunkt() {
+		if (s == null || !s.hatArbeitspunkt) return "–";
+		boolean nether = s.arbeitDim.equals("minecraft:the_nether");
+		double f = nether ? 8 : 1;
+		return Math.round(s.arbeitX / f) + " / " + Math.round(s.arbeitZ / f) + " (" + s.arbeitDim.replace("minecraft:", "") + ")";
+	}
+
+	private static void teleportPruefen(LocalPlayer p, long jetzt) {
+		if (p.isDeadOrDying()) {
+			gestorben = true;
+			return;
+		}
+		// Nach Weltwechsel/Respawn ist der Spieler kurz bei 0/0, bis der Server die Position schickt.
+		if (p.tickCount < 40) return;
+		if (cfg.teleportBloecke <= 0) {
+			if (s.wegSeit > 0) wegBeenden(jetzt, p, "Teleport-Erkennung ausgeschaltet");
+			arbeitspunktSetzen(p);
+			return;
+		}
+		if (!s.hatArbeitspunkt) {
+			arbeitspunktSetzen(p);
+			return;
+		}
+		double abstand = abstandArbeitspunkt(p);
+		if (s.wegSeit > 0) {
+			if (abstand <= Math.max(10, cfg.rueckkehrBloecke)) wegBeenden(jetzt, p, null);
+			return;
+		}
+		if (abstand <= cfg.teleportBloecke) {
+			// Normal bewegt (laufen, fliegen): der Arbeitspunkt wandert mit.
+			gestorben = false;
+			arbeitspunktSetzen(p);
+			return;
+		}
+		if (gestorben) {
+			// Nach dem Tod am Spawnpunkt: kein Betrug, aber melden.
+			gestorben = false;
+			String alt = arbeitspunkt();
+			arbeitspunktSetzen(p);
+			an(Discord.nachricht("💀 Gestorben", "**" + spieler() + "** ist gestorben und am Spawnpunkt wieder aufgetaucht. "
+					+ "Der Arbeitspunkt ist jetzt dort.", Discord.ORANGE)
+					.feld("Vorher", alt, true).feld("Jetzt", position(p), true), Hook.HAUPT);
+			return;
+		}
+		// Sprung um mehr als die Grenze in einem Tick = Teleport.
+		afkBeenden(jetzt, false);
+		s.wegSeit = jetzt;
+		s.wegAnzahl++;
+		speichernSchicht();
+		String text = abstand == Double.MAX_VALUE ? "in eine andere Dimension" : "um **" + Math.round(abstand) + " Blöcke**";
+		chat("Du hast dich während der Arbeitszeit weggeteleportiert. Die Zeit läuft erst wieder, wenn du zurück am Arbeitspunkt bist ("
+				+ arbeitspunkt() + ").", ChatFormatting.RED);
+		verwarnen(position(p), "**" + spieler() + "** hat sich während der Arbeitszeit " + text
+				+ " vom Arbeitspunkt weggeteleportiert (Arbeitszeitbetrug). Die Zeit wird abgezogen, bis er zurück ist.\nArbeitspunkt: "
+				+ arbeitspunkt(), "Weggeteleportiert während der Arbeitszeit.");
+	}
+
+	private static void wegBeenden(long jetzt, LocalPlayer p, String grund) {
+		long von = s.wegSeit;
+		long dauer = jetzt - von;
+		s.wegMs += dauer;
+		s.wegSeit = 0;
+		s.wegOffen = false;
+		letzteAktivitaet = jetzt;
+		letzterBlockBericht = jetzt;
+		speichernSchicht();
+		chat("Zurück am Arbeitspunkt. " + Zeit.dauer(dauer) + " wurden abgezogen, die Zeit läuft wieder.", ChatFormatting.GREEN);
+		an(Discord.nachricht("✅ Zurück am Arbeitspunkt", "**" + spieler() + "** war von **" + Zeit.uhrzeit(von) + "** bis **"
+				+ Zeit.uhrzeit(jetzt) + "** weg (" + Zeit.dauer(dauer) + "). Die Zeit wurde abgezogen."
+				+ (grund != null ? "\nGrund: " + grund : ""), Discord.ORANGE)
+				.feld("Position", position(p), true)
+				.feld("Weg gesamt (Schicht)", Zeit.dauer(s.wegMs), true), Hook.HAUPT);
+		panelAktualisieren();
+	}
+
+	/** Admin setzt den Arbeitspunkt auf die aktuelle Position (z. B. neuer Auftrag woanders). */
+	private static String arbeitspunktHier(String admin) {
+		LocalPlayer p = Minecraft.getInstance().player;
+		if (s == null) return "Keine Schicht aktiv.";
+		if (p == null) return "Spieler ist gerade nicht in einer Welt.";
+		String alt = arbeitspunkt();
+		long jetzt = jetzt();
+		if (s.wegSeit > 0) wegBeenden(jetzt, p, "Admin " + admin + " hat den Arbeitspunkt verlegt");
+		s.wegOffen = false;
+		arbeitspunktSetzen(p);
+		speichernSchicht();
+		chat("Admin " + admin + " hat deinen Arbeitspunkt auf deine Position gesetzt.", ChatFormatting.AQUA);
+		an(Discord.nachricht("📍 Arbeitspunkt verlegt", "**Admin " + admin + "** hat den Arbeitspunkt von **" + spieler() + "** verlegt.", Discord.BLAU)
+				.feld("Vorher", alt, true).feld("Jetzt", arbeitspunkt(), true), Hook.HAUPT);
+		return "Arbeitspunkt ist jetzt " + arbeitspunkt() + ".";
+	}
+
 	// ================================================================== Werte für Menü und Nachrichten
 
 	public static Einstellungen einstellungen() { return cfg; }
@@ -843,6 +994,7 @@ public final class SchichtManager {
 	public static String zustand() {
 		if (s == null) return "Keine Schicht";
 		if (s.status == Status.PAUSE) return "Pause seit " + Zeit.uhrzeit(s.pauseSeit);
+		if (s.wegSeit > 0) return "Weggeteleportiert seit " + Zeit.uhrzeit(s.wegSeit);
 		if (s.afkSeit > 0) return "AFK seit " + Zeit.uhrzeit(s.afkSeit);
 		return "Arbeitet";
 	}
@@ -850,11 +1002,15 @@ public final class SchichtManager {
 	public static long jetzt() { return System.currentTimeMillis(); }
 
 	public static long netto(long jetzt) {
-		return Math.max(0, (jetzt - s.start) - pausenGesamt(jetzt) - afkGesamt(jetzt));
+		return Math.max(0, (jetzt - s.start) - pausenGesamt(jetzt) - afkGesamt(jetzt) - wegGesamt(jetzt));
 	}
 
 	public static long pausenGesamt(long jetzt) {
 		return s.pausenMs + (s.status == Status.PAUSE ? jetzt - s.pauseSeit : 0);
+	}
+
+	public static long wegGesamt(long jetzt) {
+		return s.wegMs + (s.wegSeit > 0 ? jetzt - s.wegSeit : 0);
 	}
 
 	public static long afkGesamt(long jetzt) {
@@ -958,6 +1114,7 @@ public final class SchichtManager {
 		LocalPlayer p = Minecraft.getInstance().player;
 		String antwort = switch (befehl) {
 			case "status", "aktualisieren" -> statusText();
+			case "arbeitspunkt" -> arbeitspunktHier(admin);
 			case "pause" -> {
 				if (s == null) yield "Keine Schicht aktiv.";
 				if (s.status == Status.PAUSE) yield "Ist schon in der Pause.";
@@ -1031,7 +1188,9 @@ public final class SchichtManager {
 		if (s != null) {
 			long j = jetzt();
 			sb.append("Netto: ").append(Zeit.dauer(netto(j))).append(" · Pausen: ").append(Zeit.dauer(pausenGesamt(j)))
-					.append(" · AFK: ").append(Zeit.dauer(afkGesamt(j))).append("\n");
+					.append(" · AFK: ").append(Zeit.dauer(afkGesamt(j)))
+					.append(" · Weg: ").append(Zeit.dauer(wegGesamt(j))).append("\n")
+					.append("Arbeitspunkt: ").append(arbeitspunkt()).append("\n");
 		}
 		sb.append("Offen zu zahlen: **").append(geld(offenerLohn())).append("** · Verwarnungen: ")
 				.append(statistik.warnungen).append("/").append(WARNUNGEN_BIS_ABZUG);
@@ -1070,9 +1229,10 @@ public final class SchichtManager {
 		if (!DiscordBot.bereit()) return;
 		long j = jetzt();
 		String zustand = offline ? "⚫ Offline (Spiel geschlossen)" : s == null ? "⚪ Keine Schicht"
-				: s.status == Status.PAUSE ? "🟡 " + zustand() : s.afkSeit > 0 ? "🟠 " + zustand() : "🟢 Arbeitet";
+				: s.status == Status.PAUSE ? "🟡 " + zustand() : s.wegSeit > 0 ? "🔴 " + zustand()
+				: s.afkSeit > 0 ? "🟠 " + zustand() : "🟢 Arbeitet";
 		int farbe = offline ? 0x95A5A6 : s == null ? Discord.BLAU : s.status == Status.PAUSE ? Discord.GELB
-				: s.afkSeit > 0 ? Discord.ORANGE : Discord.GRUEN;
+				: s.wegSeit > 0 ? Discord.ROT : s.afkSeit > 0 ? Discord.ORANGE : Discord.GRUEN;
 		Discord.Nachricht n = Discord.nachricht("🛠️ Admin-Panel · " + spieler(), "Live-Stand, aktualisiert alle 30 Sekunden.", farbe)
 				.feld("Status", zustand, true)
 				.feld("Server", offline ? "–" : aktuellerServer(), true)
@@ -1080,7 +1240,8 @@ public final class SchichtManager {
 		if (s != null) {
 			n.feld("Schicht seit", Zeit.uhrzeit(s.start), true)
 					.feld("Netto (Schicht)", Zeit.dauer(netto(j)), true)
-					.feld("Produktivität", produktivitaet(j) + " %", true);
+					.feld("Produktivität", produktivitaet(j) + " %", true)
+					.feld("Arbeitspunkt", arbeitspunkt(), true);
 		}
 		n.feld("Heute", Zeit.dauer(summeAb(heuteStart())), true)
 				.feld("Diese Woche", Zeit.dauer(summeAb(wocheStart())), true)
@@ -1098,7 +1259,7 @@ public final class SchichtManager {
 				knopf(4, "⚠️ Verwarnen", "verwarnen"), knopf(4, "⏹️ Schicht beenden", "stop")));
 		// Kurzinfo für die Übersicht aller Arbeiter auf dem Server
 		JsonObject info = new JsonObject();
-		info.addProperty("zustand", offline ? "offline" : s == null ? "frei" : s.status == Status.PAUSE ? "pause" : s.afkSeit > 0 ? "afk" : "arbeitet");
+		info.addProperty("zustand", offline ? "offline" : s == null ? "frei" : s.status == Status.PAUSE ? "pause" : s.wegSeit > 0 ? "weg" : s.afkSeit > 0 ? "afk" : "arbeitet");
 		info.addProperty("schicht", s == null ? "" : Zeit.dauer(netto(j)));
 		info.addProperty("heute", Zeit.dauer(summeAb(heuteStart())));
 		info.addProperty("offen", geld(offenerLohn()));
@@ -1134,8 +1295,8 @@ public final class SchichtManager {
 			else if (Math.round(mio * 1_000_000) != Math.round(cfg.stundenlohn * 1_000_000)) aenderungen.add(lohnSetzen(mio, admin));
 		}
 		if (o.containsKey("hauptserver")) aenderungen.add(hauptServerSetzen(o.get("hauptserver"), admin));
-		int[] werte = new int[4];
-		String[] namen = {"afk", "erinnerung", "blockbericht", "invbericht"};
+		int[] werte = new int[6];
+		String[] namen = {"afk", "erinnerung", "blockbericht", "invbericht", "teleport", "rueckkehr"};
 		for (int i = 0; i < namen.length; i++) {
 			werte[i] = -1;
 			if (o.containsKey(namen[i])) {
@@ -1162,10 +1323,18 @@ public final class SchichtManager {
 			cfg.inventarBerichtMinuten = werte[3];
 			aenderungen.add("Inventar-Bericht " + (werte[3] == 0 ? "nur bei Start/Stop/Flags" : "alle " + werte[3] + " min"));
 		}
+		if (werte[4] >= 0) {
+			cfg.teleportBloecke = werte[4];
+			aenderungen.add("Teleport-Erkennung " + (werte[4] == 0 ? "aus" : "ab " + werte[4] + " Blöcken"));
+		}
+		if (werte[5] >= 0) {
+			cfg.rueckkehrBloecke = werte[5];
+			aenderungen.add("Zeit läuft wieder im Umkreis von " + werte[5] + " Blöcken um den Arbeitspunkt");
+		}
 		Speicher.speichern(CONFIG, cfg);
 
 		if (aenderungen.isEmpty() && fehler.isEmpty()) return einstellungenText();
-		if (werte[0] >= 0 || werte[1] >= 0 || werte[2] >= 0 || werte[3] >= 0) {
+		if (werte[0] >= 0 || werte[1] >= 0 || werte[2] >= 0 || werte[3] >= 0 || werte[4] >= 0 || werte[5] >= 0) {
 			chat("Admin " + admin + " hat deine Einstellungen geändert.", ChatFormatting.AQUA);
 			an(Discord.nachricht("🛠️ Einstellungen geändert", "**Admin " + admin + "** hat die Einstellungen von **" + spieler() + "** geändert.",
 					Discord.BLAU).feld("Änderungen", String.join("\n", aenderungen), false), Hook.HAUPT);
@@ -1184,6 +1353,8 @@ public final class SchichtManager {
 				+ (cfg.pausenErinnerungMinuten == 0 ? "aus" : cfg.pausenErinnerungMinuten + " min") + "**\n"
 				+ "Block-Bericht: **" + cfg.blockBerichtSekunden + " s** · Inventar-Bericht: **"
 				+ (cfg.inventarBerichtMinuten == 0 ? "nur Start/Stop/Flags" : cfg.inventarBerichtMinuten + " min") + "**\n"
+				+ "Teleport-Erkennung: **" + (cfg.teleportBloecke == 0 ? "aus" : "ab " + cfg.teleportBloecke + " Blöcken") + "** · Zurück im Umkreis: **"
+				+ cfg.rueckkehrBloecke + " Blöcke**\n"
 				+ "Erlaubte Items: " + cfg.erlaubteItems.size() + " (siehe /erlaubt)\n"
 				+ "Ändern z. B.: `/einstellungen lohn:1,5 afk:120`";
 	}

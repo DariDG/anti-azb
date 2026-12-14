@@ -44,6 +44,10 @@ public final class Daten {
 		public int blockBerichtSekunden = 60;
 		/** Abstand der Inventar-Berichte in Minuten (0 = nur bei Start/Stop und Flags). */
 		public int inventarBerichtMinuten = 5;
+		/** Sprung um mehr Blöcke auf einmal = weggeteleportiert (0 = aus). */
+		public int teleportBloecke = 2000;
+		/** So nah muss man wieder am Arbeitspunkt sein, damit die Zeit weiterläuft. */
+		public int rueckkehrBloecke = 100;
 
 		/** Adresse des Arbeits-Servers, z. B. hugosmp.net. Leer = wird bei /arbeit start gesetzt. */
 		public String hauptServer = "";
@@ -85,6 +89,16 @@ public final class Daten {
 		public long afkMs;
 		public int afkAnzahl;
 
+		/** Weggeteleportiert: Zeit läuft nicht, bis man zurück am Arbeitspunkt ist. */
+		public long wegSeit;
+		public long wegMs;
+		public int wegAnzahl;
+		/** Weg, aber gerade in der Pause (oder Spiel geschlossen): nach /weiter weiter weg. */
+		public boolean wegOffen;
+		public boolean hatArbeitspunkt;
+		public double arbeitX, arbeitZ;
+		public String arbeitDim = "";
+
 		public int bloeckeAbgebaut;
 		public int bloeckeGesetzt;
 		public Map<String, Integer> gesetztNachArt = new LinkedHashMap<>();
@@ -117,6 +131,7 @@ public final class Daten {
 		public long nettoMs;
 		public long pausenMs;
 		public long afkMs;
+		public long wegMs;
 		public int bloeckeAbgebaut;
 		public int bloeckeGesetzt;
 		public double stundenlohn;

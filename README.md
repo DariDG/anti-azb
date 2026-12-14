@@ -1,6 +1,6 @@
 # Anti AZB
 
-Fabric-Mod für Minecraft **26.2** und **1.21.11**, nur auf dem Client. Sie erfasst Arbeitszeit, Pausen, AFK, Server-Wechsel, Lohn, gesetzte Blöcke und das Inventar und dokumentiert alles in Discord.
+Fabric-Mod für Minecraft **26.2** und **1.21.11**, nur auf dem Client. Sie erfasst Arbeitszeit, Pausen, AFK, Wegteleportieren, Server-Wechsel, Lohn, gesetzte Blöcke und das Inventar und dokumentiert alles in Discord.
 
 Der Server dieses Projekts läuft unter `https://azb.62-83-129-11.sslip.io`, diese Adresse ist in der Mod voreingestellt.
 
@@ -80,11 +80,16 @@ In Discord `/schluessel spieler:<Minecraft-Name>` eingeben. Der Server legt die 
 | `/einstellungen lohn:1,5 afk:120 hauptserver:server.net` | Einstellungen ändern (ohne Optionen: anzeigen) |
 | `/lohn`, `/erlauben`, `/verbieten`, `/erlaubt`, `/hauptserver` | einzelne Einstellungen |
 | `/verwarnen`, `/verwarnungen-reset`, `/pause`, `/weiter`, `/stop`, `/nachricht` | Spieler steuern |
+| `/einstellungen teleport:2000 rueckkehr:100` | Teleport-Erkennung einstellen (0 = aus) |
+| `/arbeitspunkt` | Arbeitspunkt auf die aktuelle Position des Spielers setzen |
 | `/trennen` | Schlüssel ungültig machen; der Spieler kann wieder alles selbst einstellen |
 
 Alle Befehle außer `/schluessel` und `/spieler` benutzt man in einem Kanal des Spielers. Sie wirken nur, solange sein Spiel läuft.
 
 Sobald ein Spieler verbunden ist, sind seine Optionen im Spiel **gesperrt** und werden nur noch in Discord eingestellt.
+
+### Wegteleportieren
+Springt ein Spieler während der Schicht auf einmal mehr als **2000 Blöcke** weit, etwa mit `/home`, `/spawn` oder `/tpa`, gilt das als Arbeitszeitbetrug: Er bekommt eine Verwarnung, und die Zeit bleibt stehen. Sie läuft erst weiter, wenn er wieder im Umkreis von **100 Blöcken** um den Arbeitspunkt ist, also die Stelle vor dem Teleport. Laufen und Fliegen verschieben den Arbeitspunkt mit. Nether-Portale zählen nicht, weil Nether-Koordinaten mal 8 gerechnet werden. Wer stirbt und am Spawnpunkt wieder auftaucht, bekommt keine Verwarnung; das wird nur gemeldet. Nach einer normalen Pause gilt die neue Position als Arbeitspunkt. Schickt ein Admin einen Spieler woanders hin, setzt er mit `/arbeitspunkt` den Arbeitspunkt neu.
 
 ### Stundenlohn
 Der Lohn wird in **Millionen** angegeben: `1,5` = 1,5 Mio pro Stunde. Diese Schreibweisen gehen auch: `1,5 Mio`, `1,5m`, `250k` oder `1.500.000`.

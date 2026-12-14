@@ -360,6 +360,8 @@ public class MenuScreen extends Plattform.BasisScreen {
 		z.add(new Zeile("Pausen-Erinnerung", c.pausenErinnerungMinuten == 0 ? "aus" : c.pausenErinnerungMinuten + " min", WEISS));
 		z.add(new Zeile("Block-Bericht", "alle " + c.blockBerichtSekunden + " s", WEISS));
 		z.add(new Zeile("Inventar-Bericht", c.inventarBerichtMinuten == 0 ? "nur Start/Stop/Flags" : "alle " + c.inventarBerichtMinuten + " min", WEISS));
+		z.add(new Zeile("Teleport-Erkennung", c.teleportBloecke == 0 ? "aus" : "ab " + c.teleportBloecke + " Blöcken", WEISS));
+		z.add(new Zeile("Arbeitspunkt", SchichtManager.arbeitspunkt(), WEISS));
 		z.add(new Zeile("Erlaubte Items", String.valueOf(c.erlaubteItems.size()), WEISS));
 		z.add(leer());
 		z.add(new Zeile("Ändern geht nur in Discord mit /einstellungen.", null, GRAU));
