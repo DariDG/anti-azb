@@ -1,14 +1,16 @@
 # Anti AZB
 
-Fabric-Mod für Minecraft 26.2, nur auf dem Client. Sie erfasst Arbeitszeit, Pausen, AFK, Server-Wechsel, Lohn, gesetzte Blöcke und das Inventar und dokumentiert alles in Discord.
+Fabric-Mod für Minecraft **26.2** und **1.21.11**, nur auf dem Client. Sie erfasst Arbeitszeit, Pausen, AFK, Server-Wechsel, Lohn, gesetzte Blöcke und das Inventar und dokumentiert alles in Discord.
 
 Der Server dieses Projekts läuft unter `https://azb.62-83-129-11.sslip.io`, diese Adresse ist in der Mod voreingestellt.
 
 Ein zentraler **Anti-AZB-Server** läuft beim Admin, z. B. auf einem VPS. Er besteht aus einem einzigen Discord-Bot und einer kleinen API. Die Mods der Spieler schicken ihre Daten an diese API. Den Bot-Token kennt nur der Server. Spieler tragen nur die Server-Adresse und ihren persönlichen Schlüssel ein.
 
 ## Für Spieler
-1. Die neueste `anti-azb-X.jar` unter [Releases](../../releases) herunterladen. Das ist **nicht** die `anti-azb-server-…jar`.
-2. Zusammen mit der **Fabric API** für 26.2 in den `mods`-Ordner legen. Danach aktualisiert sich die Mod selbst.
+1. Unter [Releases](../../releases) die passende Jar herunterladen, **nicht** die `anti-azb-server-…jar`:
+   - Minecraft 26.2: `anti-azb-X.jar`
+   - Minecraft 1.21.11: `anti-azb-X-mc1.21.11.jar`
+2. Zusammen mit der **Fabric API** für dieselbe Minecraft-Version in den `mods`-Ordner legen. Danach aktualisiert sich die Mod selbst und bleibt bei ihrer Minecraft-Version.
 3. Vom Admin die **Server-Adresse** und den **Schlüssel** holen.
 4. Im Spiel `/antiazb` → Tab **Discord** öffnen, beides eintragen und **Speichern & verbinden** drücken.
 

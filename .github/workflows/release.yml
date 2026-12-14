@@ -36,6 +36,7 @@ jobs:
           files: |
             build/libs/anti-azb-*.jar
             server/build/libs/anti-azb-server-*.jar
+            mod-1.21.11/build/libs/anti-azb-*-mc1.21.11.jar
           generate_release_notes: true
       - name: Jar als Artefakt (nur Test-Läufe)
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -45,3 +46,4 @@ jobs:
           path: |
             build/libs/anti-azb-*.jar
             server/build/libs/anti-azb-server-*.jar
+            mod-1.21.11/build/libs/anti-azb-*-mc1.21.11.jar

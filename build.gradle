@@ -1,5 +1,7 @@
 plugins {
 	id 'net.fabricmc.fabric-loom' version "${loom_version}"
+	// Für die Variante mit älterem (verschleiertem) Minecraft im Ordner mod-1.21.11
+	id 'fabric-loom' version "${loom_version}" apply false
 }
 
 base {

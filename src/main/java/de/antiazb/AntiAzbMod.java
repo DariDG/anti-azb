@@ -22,8 +22,8 @@ import net.minecraft.world.item.ItemStack;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.argument;
-import static net.fabricmc.fabric.api.client.command.v2.ClientCommands.literal;
+import static de.antiazb.Plattform.argument;
+import static de.antiazb.Plattform.literal;
 
 public class AntiAzbMod implements ClientModInitializer {
 	public static final Logger LOG = LoggerFactory.getLogger("antiazb");
@@ -77,11 +77,11 @@ public class AntiAzbMod implements ClientModInitializer {
 				.then(literal("erlauben")
 						.then(literal("hand").executes(c -> ok(() -> SchichtManager.handErlauben(true))))
 						.then(argument("item", ItemArgument.item(ctx))
-								.executes(c -> ok(() -> SchichtManager.itemErlauben(ItemArgument.getItem(c, "item").item().value(), true)))))
+								.executes(c -> ok(() -> SchichtManager.itemErlauben(Plattform.item(ItemArgument.getItem(c, "item")), true)))))
 				.then(literal("verbieten")
 						.then(literal("hand").executes(c -> ok(() -> SchichtManager.handErlauben(false))))
 						.then(argument("item", ItemArgument.item(ctx))
-								.executes(c -> ok(() -> SchichtManager.itemErlauben(ItemArgument.getItem(c, "item").item().value(), false)))))
+								.executes(c -> ok(() -> SchichtManager.itemErlauben(Plattform.item(ItemArgument.getItem(c, "item")), false)))))
 				.then(literal("erlaubt").executes(c -> ok(SchichtManager::erlaubteZeigen)))
 				.then(literal("ziel")
 						.then(literal("aus").executes(c -> ok(() -> SchichtManager.ziel(0))))

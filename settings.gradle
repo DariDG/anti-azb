@@ -12,3 +12,4 @@ pluginManagement {
 rootProject.name = 'anti-azb'
 
 include 'server'
+include 'mod-1.21.11'

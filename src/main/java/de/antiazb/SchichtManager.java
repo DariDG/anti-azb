@@ -497,7 +497,7 @@ public final class SchichtManager {
 	public static void tick(Minecraft mc) {
 		if (menuOeffnen) {
 			menuOeffnen = false;
-			mc.gui.setScreen(new MenuScreen());
+			Plattform.bildschirm(new MenuScreen());
 		}
 		LocalPlayer p = mc.player;
 		if (joinOffen && p != null) {
@@ -1342,7 +1342,7 @@ public final class SchichtManager {
 			AntiAzbMod.LOG.info("[Anti AZB] {}", text);
 			return;
 		}
-		mc.player.sendSystemMessage(Component.literal("[Anti AZB] ").withStyle(ChatFormatting.GOLD)
+		Plattform.chat(mc.player, Component.literal("[Anti AZB] ").withStyle(ChatFormatting.GOLD)
 				.append(Component.literal(text).withStyle(farbe)));
 	}
 }

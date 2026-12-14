@@ -4,7 +4,7 @@ import de.antiazb.Daten.Eintrag;
 import de.antiazb.Daten.Einstellungen;
 import de.antiazb.Daten.Schicht;
 import de.antiazb.Daten.Statistik;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
+import de.antiazb.Plattform.Zeichner;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
@@ -24,7 +24,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Das Stats-Menü, geöffnet mit /antiazb. Alle Werte werden jedes Bild neu berechnet, also live. */
-public class MenuScreen extends Screen {
+public class MenuScreen extends Plattform.BasisScreen {
 	private static final String[] TABS = {"Übersicht", "Lohn", "Blöcke", "Inventar", "Verlauf", "Discord", "Optionen"};
 	private static final int TAB_DISCORD = 5, TAB_OPTIONEN = 6;
 	private static final DateTimeFormatter DATUM = DateTimeFormatter.ofPattern("dd.MM. HH:mm");
@@ -145,15 +145,13 @@ public class MenuScreen extends Screen {
 	}
 
 	@Override
-	public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		super.extractBackground(g, mx, my, delta);
+	protected void hintergrund(Zeichner g, int mx, int my, float delta) {
 		g.fill(x0(), y0(), x1(), y1(), 0xC0101010);
 		g.outline(x0(), y0(), x1() - x0(), y1() - y0(), 0xFF555555);
 	}
 
 	@Override
-	public void extractRenderState(GuiGraphicsExtractor g, int mx, int my, float delta) {
-		super.extractRenderState(g, mx, my, delta);
+	protected void zeichnen(Zeichner g, int mx, int my, float delta) {
 		g.centeredText(font, "§6§lAnti AZB §r§7· " + SchichtManager.spieler(), width / 2, 12, WEISS);
 		int x0 = x0(), y0 = y0();
 
@@ -317,7 +315,7 @@ public class MenuScreen extends Screen {
 		return z;
 	}
 
-	private List<Zeile> inventarTab(GuiGraphicsExtractor g, int x0, int y0) {
+	private List<Zeile> inventarTab(Zeichner g, int x0, int y0) {
 		List<Zeile> z = new ArrayList<>();
 		Einstellungen c = SchichtManager.einstellungen();
 		LocalPlayer p = minecraft.player;

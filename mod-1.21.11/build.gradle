@@ -1,0 +1,51 @@
+// Anti AZB für Minecraft 1.21.11 (verschleiert, Mojang-Mappings).
+// Der Großteil des Codes kommt aus ../src/main/java; Dateien in src/main/java hier ersetzen gleichnamige von dort.
+plugins {
+	id 'fabric-loom'
+}
+
+def mc = '1.21.11'
+version = "${rootProject.version}-mc${mc}"
+
+base {
+	archivesName = "anti-azb"
+}
+
+repositories {
+	mavenCentral()
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${mc}"
+	mappings loom.officialMojangMappings()
+	modImplementation "net.fabricmc:fabric-loader:${rootProject.loader_version}"
+	modImplementation "net.fabricmc.fabric-api:fabric-api:0.141.7+1.21.11"
+}
+
+def eigene = fileTree('src/main/java').collect { it.name }.toSet()
+sourceSets {
+	main {
+		java {
+			srcDirs = ['src/main/java', '../src/main/java']
+			exclude { e -> !e.file.path.contains("mod-1.21.11") && eigene.contains(e.file.name) }
+		}
+	}
+}
+
+processResources {
+	def v = project.version
+	inputs.property "version", v
+	filesMatching("fabric.mod.json") {
+		expand "version": v
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 21
+	it.options.encoding = "UTF-8"
+}
+
+java {
+	sourceCompatibility = JavaVersion.VERSION_21
+	targetCompatibility = JavaVersion.VERSION_21
+}

@@ -47,7 +47,11 @@ public final class Updater {
 		try {
 			ModContainer mod = FabricLoader.getInstance().getModContainer("antiazb").orElse(null);
 			if (mod == null) return;
-			String aktuell = mod.getMetadata().getVersion().getFriendlyString();
+			String aktuell = mod.getMetadata().getVersion().getFriendlyString().replaceFirst("-mc.*$", "");
+			// Jar für diese Minecraft-Version: "anti-azb-X.jar" (26.2) oder "anti-azb-X-mc1.21.11.jar"
+			String mc = FabricLoader.getInstance().getModContainer("minecraft")
+					.map(m -> m.getMetadata().getVersion().getFriendlyString()).orElse("");
+			String endung = mc.startsWith("1.") ? "-mc" + mc + ".jar" : null;
 			Path jar = mod.getOrigin().getPaths().isEmpty() ? null : mod.getOrigin().getPaths().get(0);
 			if (jar == null || !Files.isRegularFile(jar) || !jar.toString().toLowerCase(Locale.ROOT).endsWith(".jar")) {
 				AntiAzbMod.LOG.info("Updater: keine Jar (Entwicklungsumgebung), überspringe.");
@@ -71,12 +75,14 @@ public final class Updater {
 				return;
 			}
 
-			String url = null;
+			String url = null, dateiname = null;
 			for (JsonElement e : rel.getAsJsonArray("assets")) {
 				JsonObject a = e.getAsJsonObject();
 				String name = a.get("name").getAsString();
-				if (name.endsWith(".jar") && !name.contains("sources") && !name.contains("server")) {
+				if (!name.endsWith(".jar") || name.contains("sources") || name.contains("server")) continue;
+				if (endung == null ? !name.contains("-mc") : name.endsWith(endung)) {
 					url = a.get("browser_download_url").getAsString();
+					dateiname = name;
 					break;
 				}
 			}
@@ -85,8 +91,8 @@ public final class Updater {
 				return;
 			}
 
-			Path ziel = jar.resolveSibling("anti-azb-" + neu + ".jar");
-			Path tmp = jar.resolveSibling("anti-azb-" + neu + ".jar.download");
+			Path ziel = jar.resolveSibling(dateiname);
+			Path tmp = jar.resolveSibling(dateiname + ".download");
 			HttpResponse<InputStream> d = http.send(HttpRequest.newBuilder(URI.create(url))
 					.header("User-Agent", "anti-azb-updater").timeout(Duration.ofMinutes(2)).build(),
 					HttpResponse.BodyHandlers.ofInputStream());
