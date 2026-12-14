@@ -56,6 +56,12 @@ public final class DiscordBot {
 	private static volatile String status = "Nicht verbunden";
 	private static volatile String appId = "";
 	private static volatile String botId = "";
+	/** Der eingetragene Bot gehört schon einem anderen Spieler. */
+	private static volatile boolean vergeben;
+
+	public static boolean vergeben() {
+		return vergeben;
+	}
 	private static volatile int generation;
 
 	private static BotDaten daten = new BotDaten();
@@ -147,6 +153,7 @@ public final class DiscordBot {
 			return;
 		}
 		aktiv = true;
+		vergeben = false;
 		int gen = ++generation;
 		status = "Verbinde…";
 		REST.submit(() -> einrichten(gen, guildWunsch == null ? "" : guildWunsch.trim()));
@@ -285,6 +292,12 @@ public final class DiscordBot {
 			Minecraft.getInstance().execute(() -> SchichtManager.botEingerichtet(guildName, neuGekoppelt, tokenGewechselt));
 			if (gen != generation) return;
 			verbinden(gen);
+		} catch (BotVergeben e) {
+			gekoppelt = false;
+			vergeben = true;
+			fehler(gen, "Dieser Bot gehört schon " + e.getMessage() + ". Jeder Spieler braucht seinen eigenen Bot: "
+					+ "erstelle im Discord Developer Portal einen neuen und trag dessen Token ein.");
+			aktiv = false;
 		} catch (Exception e) {
 			AntiAzbMod.LOG.error("Bot-Einrichtung fehlgeschlagen", e);
 			fehlerMitNeuversuch(gen, guildWunsch, "Fehler bei der Einrichtung: " + e.getMessage());
@@ -303,6 +316,13 @@ public final class DiscordBot {
 		}, 30, TimeUnit.SECONDS);
 	}
 
+	/** Der Bot ist schon einem anderen Spieler zugeordnet. */
+	private static final class BotVergeben extends RuntimeException {
+		BotVergeben(String spieler) {
+			super(spieler);
+		}
+	}
+
 	private static void kanaeleAnlegen(String guild) {
 		String spieler = SchichtManager.spieler();
 		Antwort liste = rest("GET", "/guilds/" + guild + "/channels", null);
@@ -313,11 +333,29 @@ public final class DiscordBot {
 			vorhanden.put(c.get("id").getAsString(), c);
 		}
 
+		// Jeder Spieler braucht seinen eigenen Bot: gehört diesem Bot schon die Kategorie eines anderen Spielers, abbrechen.
+		String meinName = "📋 " + spieler;
+		for (JsonObject c : vorhanden.values()) {
+			if (c.get("type").getAsInt() != 4 || !c.has("permission_overwrites")) continue;
+			String n = c.get("name").getAsString();
+			if (!n.startsWith("📋 ") || n.equals(meinName)) continue;
+			for (JsonElement o : c.getAsJsonArray("permission_overwrites")) {
+				if (botId.equals(o.getAsJsonObject().get("id").getAsString())) throw new BotVergeben(n.substring(3));
+			}
+		}
+
 		// Kategorie: privat (nur Admins und der Bot sehen sie)
 		JsonArray rechte = new JsonArray();
 		rechte.add(recht(guild, 0, "0", "1024"));                               // @everyone: nicht sehen
 		rechte.add(recht(botId, 1, String.valueOf(1024 | 2048 | 16384 | 65536), "0")); // Bot: sehen, schreiben, Embeds, Verlauf
 
+		// Gespeicherte Kategorie gehört einem anderen Spieler (z. B. zweiter Account am selben PC): neu anlegen.
+		JsonObject alt = vorhanden.get(daten.kategorieId);
+		if (alt != null && !meinName.equals(alt.get("name").getAsString())) {
+			daten.kategorieId = "";
+			daten.kanaele.clear();
+			daten.panelNachricht = "";
+		}
 		if (!vorhanden.containsKey(daten.kategorieId)) {
 			daten.kategorieId = "";
 			String name = "📋 " + spieler;

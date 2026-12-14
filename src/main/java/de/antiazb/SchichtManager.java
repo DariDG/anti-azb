@@ -118,6 +118,12 @@ public final class SchichtManager {
 	// ================================================================== Schicht-Befehle
 
 	public static void start() {
+		if (DiscordBot.vergeben()) {
+			chat("Dein Bot gehört schon einem anderen Spieler. Erstelle einen eigenen Bot und trag dessen Token ein.", ChatFormatting.RED);
+			MenuScreen.discordTabWaehlen();
+			menuOeffnen();
+			return;
+		}
 		if (tokenFehlt()) {
 			chat("Ohne Discord-Bot-Token kannst du keine Schicht starten. Trag ihn im Menü unter Discord ein.", ChatFormatting.RED);
 			MenuScreen.discordTabWaehlen();
