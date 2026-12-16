@@ -191,7 +191,8 @@ final class Discord {
 			for (JsonElement e : liste.json().getAsJsonArray()) {
 				JsonObject r = e.getAsJsonObject();
 				String rid = text(r, "id"), name = text(r, "name");
-				if (rid.equals(AzbServer.daten.rolleId) || name.toLowerCase(java.util.Locale.ROOT).contains("azb")) neu.put(rid, name);
+				boolean botRolle = r.has("managed") && r.get("managed").getAsBoolean(); // z. B. die Rolle des Bots selbst
+				if (rid.equals(AzbServer.daten.rolleId) || (!botRolle && name.toLowerCase(java.util.Locale.ROOT).contains("azb"))) neu.put(rid, name);
 			}
 		} else {
 			if (!AzbServer.daten.rolleId.isEmpty()) neu.put(AzbServer.daten.rolleId, "Anti AZB");
