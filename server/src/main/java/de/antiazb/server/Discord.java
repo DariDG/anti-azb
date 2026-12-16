@@ -172,8 +172,58 @@ final class Discord {
 		JsonArray r = new JsonArray();
 		r.add(recht(konfig.serverId, 0, "0", "1024"));
 		r.add(recht(botId, 1, SEHEN, "0"));
-		if (!AzbServer.daten.rolleId.isEmpty()) r.add(recht(AzbServer.daten.rolleId, 0, SEHEN, "0"));
+		for (String rolle : chefRollen().keySet()) r.add(recht(rolle, 0, SEHEN, "0"));
 		return r;
+	}
+
+	// Rollen, die alles dürfen: die eigene "Anti AZB" und jede Rolle mit "azb" im Namen (z. B. "AZB Chef").
+	private static volatile Map<String, String> chefRollenCache = Map.of();
+	private static volatile long chefRollenStand;
+	/** Rollen, die schon Zugriff auf alle vorhandenen Kanäle bekommen haben. */
+	private static final java.util.Set<String> rollenMitZugriff = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+	/** ID → Name aller Chef-Rollen, höchstens 60 s alt. */
+	static Map<String, String> chefRollen() {
+		if (System.currentTimeMillis() - chefRollenStand < 60_000) return chefRollenCache;
+		Map<String, String> neu = new LinkedHashMap<>();
+		Antwort liste = rest("GET", "/guilds/" + konfig.serverId + "/roles", null);
+		if (liste.ok()) {
+			for (JsonElement e : liste.json().getAsJsonArray()) {
+				JsonObject r = e.getAsJsonObject();
+				String rid = text(r, "id"), name = text(r, "name");
+				if (rid.equals(AzbServer.daten.rolleId) || name.toLowerCase(java.util.Locale.ROOT).contains("azb")) neu.put(rid, name);
+			}
+		} else {
+			if (!AzbServer.daten.rolleId.isEmpty()) neu.put(AzbServer.daten.rolleId, "Anti AZB");
+			neu.putAll(chefRollenCache);
+		}
+		chefRollenCache = neu;
+		chefRollenStand = System.currentTimeMillis();
+		for (Map.Entry<String, String> r : neu.entrySet()) {
+			if (rollenMitZugriff.add(r.getKey())) {
+				zugriffGeben(r.getKey());
+				log("Rolle \"" + r.getValue() + "\" darf alle Befehle benutzen und sieht alle Spieler-Kanäle.");
+			}
+		}
+		return neu;
+	}
+
+	private static void zugriffGeben(String rolle) {
+		AzbServer.Daten d = AzbServer.daten;
+		java.util.List<String> kanaele = new java.util.ArrayList<>();
+		synchronized (d) {
+			for (Spieler s : d.spieler.values()) {
+				if (!s.kategorieId.isEmpty()) kanaele.add(s.kategorieId);
+				kanaele.addAll(s.kanaele.values());
+			}
+		}
+		if (!d.uebersichtKategorie.isEmpty()) kanaele.add(d.uebersichtKategorie);
+		if (!d.uebersichtKanal.isEmpty()) kanaele.add(d.uebersichtKanal);
+		JsonObject recht = new JsonObject();
+		recht.addProperty("type", 0);
+		recht.addProperty("allow", SEHEN);
+		recht.addProperty("deny", "0");
+		for (String k : kanaele) rest("PUT", "/channels/" + k + "/permissions/" + rolle, recht);
 	}
 
 	/** Legt die Rolle "Anti AZB" an (falls nötig) und gibt ihr Zugriff auf alle vorhandenen Anti-AZB-Kanäle. */
@@ -206,22 +256,8 @@ final class Discord {
 		}
 		d.rolleId = gefunden;
 		AzbServer.speichern();
-
-		// Zugriff auf alles, was schon existiert
-		java.util.List<String> kanaele = new java.util.ArrayList<>();
-		synchronized (d) {
-			for (Spieler s : d.spieler.values()) {
-				if (!s.kategorieId.isEmpty()) kanaele.add(s.kategorieId);
-				kanaele.addAll(s.kanaele.values());
-			}
-		}
-		if (!d.uebersichtKategorie.isEmpty()) kanaele.add(d.uebersichtKategorie);
-		if (!d.uebersichtKanal.isEmpty()) kanaele.add(d.uebersichtKanal);
-		JsonObject recht = new JsonObject();
-		recht.addProperty("type", 0);
-		recht.addProperty("allow", SEHEN);
-		recht.addProperty("deny", "0");
-		for (String k : kanaele) rest("PUT", "/channels/" + k + "/permissions/" + d.rolleId, recht);
+		chefRollenStand = 0;
+		chefRollen(); // gibt allen Chef-Rollen Zugriff auf alles, was schon existiert
 	}
 
 	private static String erstellen(JsonObject body) {
@@ -246,6 +282,7 @@ final class Discord {
 	/** Legt bei Bedarf die Kategorie "📊 Anti AZB" mit #uebersicht an und aktualisiert die Übersichts-Nachricht. */
 	static synchronized void uebersicht() {
 		AzbServer.Daten d = AzbServer.daten;
+		chefRollen(); // neue Rollen mit "AZB" im Namen bekommen so spätestens nach einer Minute Zugriff
 		if (d.uebersichtKanal.isEmpty() || !rest("GET", "/channels/" + d.uebersichtKanal, null).ok()) {
 			JsonArray rechte = kanalRechte();
 			if (d.uebersichtKategorie.isEmpty() || !rest("GET", "/channels/" + d.uebersichtKategorie, null).ok()) {
@@ -439,7 +476,8 @@ final class Discord {
 				return;
 			}
 			if (!istAdmin(d)) {
-				antworten(id, itoken, "Das dürfen nur Admins und Mitglieder mit der Rolle **Anti AZB**.");
+				log("Abgelehnt: " + benutzer(d) + " hat keine Admin-Rechte und keine Rolle mit \"AZB\" im Namen.");
+				antworten(id, itoken, "Das dürfen nur Admins und Mitglieder mit einer Rolle, die **AZB** im Namen hat (z. B. **Anti AZB**).");
 				return;
 			}
 			String befehl;
@@ -493,11 +531,20 @@ final class Discord {
 		}
 	}
 
+	private static String benutzer(JsonObject d) {
+		try {
+			JsonObject u = d.getAsJsonObject("member").getAsJsonObject("user");
+			return text(u, "username");
+		} catch (Exception e) {
+			return "?";
+		}
+	}
+
 	private static boolean istAdmin(JsonObject d) {
 		try {
-			String rolle = AzbServer.daten.rolleId;
-			if (!rolle.isEmpty() && d.getAsJsonObject("member").has("roles")) {
-				for (JsonElement r : d.getAsJsonObject("member").getAsJsonArray("roles")) if (rolle.equals(r.getAsString())) return true;
+			if (d.getAsJsonObject("member").has("roles")) {
+				Map<String, String> chef = chefRollen();
+				for (JsonElement r : d.getAsJsonObject("member").getAsJsonArray("roles")) if (chef.containsKey(r.getAsString())) return true;
 			}
 			return (Long.parseLong(text(d.getAsJsonObject("member"), "permissions")) & ADMIN) != 0;
 		} catch (Exception e) {
