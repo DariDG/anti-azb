@@ -81,12 +81,27 @@ In Discord `/schluessel spieler:<Minecraft-Name>` eingeben. Der Server legt die 
 | `/lohn`, `/erlauben`, `/verbieten`, `/erlaubt`, `/hauptserver` | einzelne Einstellungen |
 | `/verwarnen`, `/verwarnungen-reset`, `/pause`, `/weiter`, `/stop`, `/nachricht` | Spieler steuern |
 | `/einstellungen teleport:2000 rueckkehr:100` | Teleport-Erkennung einstellen (0 = aus) |
+| `/lohnart`, `/blockpreis`, `/blockpreise` | Stundenlohn oder Blocklohn, Preis pro platziertem Block (geht auch im Admin-Panel) |
+| `/announce text:…` | Text groß auf dem Bildschirm des Spielers anzeigen (geht auch im Admin-Panel) |
 | `/arbeitspunkt` | Arbeitspunkt auf die aktuelle Position des Spielers setzen |
 | `/trennen` | Schlüssel ungültig machen; der Spieler kann wieder alles selbst einstellen |
 
 Alle Befehle außer `/schluessel` und `/spieler` benutzt man in einem Kanal des Spielers. Sie wirken nur, solange sein Spiel läuft.
 
 Sobald ein Spieler verbunden ist, sind seine Optionen im Spiel **gesperrt** und werden nur noch in Discord eingestellt.
+
+### Blocklohn
+Im `#admin-panel` jedes Spielers lässt sich mit einem Knopf zwischen **Stundenlohn** und **Blocklohn** umschalten. Bisher Verdientes bleibt dabei erhalten. Beim Blocklohn gibt es Geld pro platziertem Block:
+- **Preis einstellen:** im Auswahlmenü einen Block wählen und den Preis eingeben. Zur Auswahl stehen immer Hopper, Mud, Sweet Berries, Glass, Carpets, Cherry Slabs, Oak Slabs und Obsidian. Glass und Carpets gelten für alle Farben, Glasscheiben gehören nicht dazu.
+- **Eigene Blöcke:** mit „➕ Eigener Block“ per ID oder Name hinzufügen. Der Preis `0` entfernt sie wieder.
+- **Beträge** sind hier volle Beträge, nicht Millionen: `500`, `0,5`, `1.500` oder `1,5k`. Ein neuer Preis gilt ab dem nächsten Block, nicht rückwirkend.
+- **Was zählt:** Ein Block zählt, wenn er nach 1,5 Sekunden noch steht. Baut der Spieler ihn selbst wieder ab, wird das Geld abgezogen (nach einem Neustart des Spiels nicht mehr für die Blöcke davor). Auf anderen Servern oder weggeteleportiert gibt es kein Geld.
+- **Lohnabzug** (1 Stunde bei 3 Verwarnungen) ist beim Blocklohn der Durchschnittsverdienst pro Stunde in dieser Schicht.
+
+Wie viele Blöcke pro Stunde gesetzt werden, steht bei beiden Lohnarten im Admin-Panel, im Block-Bericht und in `#uebersicht`.
+
+### Announcement
+Mit „📢 Announcement“ im Admin-Panel schreibt ein Admin dem Spieler einen Text, der 12 Sekunden lang groß auf dessen Bildschirm steht. Er steht zusätzlich im Chat.
 
 ### Wegteleportieren
 Springt ein Spieler während der Schicht auf einmal mehr als **2000 Blöcke** weit, etwa mit `/home`, `/spawn` oder `/tpa`, gilt das als Arbeitszeitbetrug: Er bekommt eine Verwarnung, und die Zeit bleibt stehen. Sie läuft erst weiter, wenn er wieder im Umkreis von **100 Blöcken** um den Arbeitspunkt ist, also die Stelle vor dem Teleport. Laufen und Fliegen verschieben den Arbeitspunkt mit. Nether-Portale zählen nicht, weil Nether-Koordinaten mal 8 gerechnet werden. Wer stirbt und am Spawnpunkt wieder auftaucht, bekommt keine Verwarnung; das wird nur gemeldet. Nach einer normalen Pause gilt die neue Position als Arbeitspunkt. Schickt ein Admin einen Spieler woanders hin, setzt er mit `/arbeitspunkt` den Arbeitspunkt neu.

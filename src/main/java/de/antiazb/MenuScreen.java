@@ -267,9 +267,9 @@ public class MenuScreen extends Plattform.BasisScreen {
 		Statistik st = SchichtManager.statistik();
 
 		z.add(titel("Lohn"));
-		z.add(new Zeile("Stundenlohn", c.stundenlohn > 0 ? SchichtManager.geld(c.stundenlohn) : "nicht gesetzt",
-				c.stundenlohn > 0 ? WEISS : GRAU));
-		if (s != null && c.stundenlohn > 0) {
+		z.add(new Zeile("Lohnart", c.proBlock ? "Blocklohn" : "Stundenlohn", WEISS));
+		z.add(new Zeile("Lohn", SchichtManager.lohnText(), SchichtManager.lohnAktiv() ? WEISS : GRAU));
+		if (s != null && SchichtManager.lohnAktiv()) {
 			double[] l = SchichtManager.lohn(SchichtManager.netto(SchichtManager.jetzt()), s.abzugStunden);
 			z.add(new Zeile("Verdienst (Schicht)", SchichtManager.geld(l[0]), WEISS));
 			z.add(new Zeile("Abzug (Schicht)", s.abzugStunden + " h · " + SchichtManager.geld(l[1]), s.abzugStunden > 0 ? ROT : WEISS));
@@ -289,6 +289,17 @@ public class MenuScreen extends Plattform.BasisScreen {
 			z.add(new Zeile("Verdächtige Items (Schicht)", s.verdaechtigeFlags + "× geflaggt", s.verdaechtigeFlags > 0 ? ROT : GRUEN));
 		}
 		z.add(new Zeile("Lohnabzüge gesamt", st.abzugStundenGesamt + " h", st.abzugStundenGesamt > 0 ? ROT : WEISS));
+		if (c.proBlock) {
+			long netto = s == null ? 0 : SchichtManager.netto(SchichtManager.jetzt());
+			z.add(leer());
+			z.add(titel("Blockpreise"));
+			if (c.blockPreise.isEmpty()) z.add(new Zeile("Noch kein Preis eingestellt.", null, GRAU));
+			for (Map.Entry<String, Double> e : c.blockPreise.entrySet()) {
+				int n = s == null ? 0 : s.bezahltAnzahl.getOrDefault(e.getKey(), 0);
+				z.add(new Zeile(Blockpreise.name(e.getKey()), Blockpreise.text(e.getValue()) + " pro Block"
+						+ (s == null ? "" : "  ·  " + n + "×  ·  " + SchichtManager.proStunde(n, netto) + " /h"), AQUA));
+			}
+		}
 		return z;
 	}
 
@@ -355,7 +366,7 @@ public class MenuScreen extends Plattform.BasisScreen {
 		Einstellungen c = SchichtManager.einstellungen();
 		z.add(titel("Optionen: gesperrt (Admins stellen sie in Discord ein)"));
 		z.add(new Zeile("Hauptserver", c.hauptServer.isEmpty() ? "–" : c.hauptServer, WEISS));
-		z.add(new Zeile("Stundenlohn", c.stundenlohn > 0 ? SchichtManager.geld(c.stundenlohn) : "nicht gesetzt", GOLD));
+		z.add(new Zeile(c.proBlock ? "Blocklohn" : "Stundenlohn", SchichtManager.lohnText(), GOLD));
 		z.add(new Zeile("AFK nach", c.afkSekunden + " s", WEISS));
 		z.add(new Zeile("Pausen-Erinnerung", c.pausenErinnerungMinuten == 0 ? "aus" : c.pausenErinnerungMinuten + " min", WEISS));
 		z.add(new Zeile("Block-Bericht", "alle " + c.blockBerichtSekunden + " s", WEISS));
@@ -379,7 +390,7 @@ public class MenuScreen extends Plattform.BasisScreen {
 			Eintrag e = st.schichten.get(i);
 			String datum = DATUM.format(Instant.ofEpochMilli(e.start).atZone(ZoneId.systemDefault()));
 			String rechts = Zeit.dauer(e.nettoMs) + " netto · " + e.bloeckeGesetzt + " Blöcke"
-					+ (e.stundenlohn > 0 ? " · " + SchichtManager.geld(e.auszahlung) : "")
+					+ (e.stundenlohn > 0 || e.auszahlung > 0 ? " · " + SchichtManager.geld(e.auszahlung) : "")
 					+ (e.abzugStunden > 0 ? " (−" + e.abzugStunden + " h)" : "");
 			z.add(new Zeile(datum + " – " + Zeit.uhrzeit(e.ende), rechts, e.abzugStunden > 0 ? ROT : WEISS));
 		}

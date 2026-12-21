@@ -19,6 +19,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.block.state.properties.SlabType;
 
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -28,10 +30,12 @@ import java.time.format.DateTimeFormatter;
 import java.time.temporal.TemporalAdjusters;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** Die ganze Logik: Schicht, Pausen, AFK, Blöcke, Server, Lohn, Inventar. Läuft nur auf dem Client-Thread. */
 public final class SchichtManager {
@@ -70,8 +74,19 @@ public final class SchichtManager {
 	private static boolean menuOeffnen;
 	private static int panelTicks;
 
-	private record Platzierung(BlockPos[] orte, BlockState[] vorher, Block block, int ablauf) {}
+	/** So lange (Ticks) warten, ob der Server den Block behält. In geschützten Gebieten verschwindet er wieder. */
+	private static final int BESTAETIGUNG = 30;
+	private record Platzierung(BlockPos[] orte, BlockState[] vorher, Block block, int start, boolean bezahlt) {}
 	private static final List<Platzierung> offen = new ArrayList<>();
+	/** Schon gezählte Änderungen, damit mehrere Klicks auf dieselbe Stelle nur einmal zählen. */
+	private record Aenderung(BlockPos ort, BlockState vorher) {}
+	private static final Map<Aenderung, Integer> gezaehlt = new HashMap<>();
+	/** Bezahlte Blöcke dieser Schicht: Baut der Spieler sie selbst wieder ab, wird das Geld abgezogen. */
+	private record Ort(String dim, BlockPos pos) {}
+	private record Bezahlt(String schluessel, double betrag) {}
+	private static final Map<Ort, List<Bezahlt>> bezahlteOrte = new HashMap<>();
+	/** Zählt bei jeder Preisänderung hoch, damit Discord das Auswahlmenü zurücksetzt. */
+	private static int preisStand;
 
 	private SchichtManager() {}
 
@@ -155,6 +170,7 @@ public final class SchichtManager {
 		s.arbeitetSeit = jetzt;
 		s.zuletztGesehen = jetzt;
 		arbeitAufnehmen(jetzt);
+		bezahlteOrte.clear();
 		invVorher = null;
 
 		// Hauptserver beim ersten Start automatisch festlegen.
@@ -175,7 +191,7 @@ public final class SchichtManager {
 		Discord.Nachricht n = Discord.nachricht("🟢 Schicht gestartet",
 				"**" + spieler() + "** hat um **" + Zeit.uhrzeit(jetzt) + "** angefangen.", Discord.GRUEN)
 				.feld("Server", anzeigeServer(aktuellerServer), true);
-		if (cfg.stundenlohn > 0) n.feld("Stundenlohn", geld(cfg.stundenlohn), true);
+		if (lohnAktiv()) n.feld("Lohn", lohnText(), true);
 		an(n, Hook.HAUPT);
 
 		LocalPlayer p = Minecraft.getInstance().player;
@@ -202,7 +218,7 @@ public final class SchichtManager {
 		s.pauseSeit = jetzt;
 		s.autoPause = automatisch;
 		s.pausenAnzahl++;
-		offen.clear();
+		platzierungenPruefen(Minecraft.getInstance().level, true);
 		speichernSchicht();
 
 		chat("Pause seit " + Zeit.uhrzeit(jetzt) + ". Weiter mit /weiter.", ChatFormatting.YELLOW);
@@ -260,6 +276,8 @@ public final class SchichtManager {
 			s.pausenMs += jetzt - s.pauseSeit;
 			s.status = Status.LAEUFT;
 		}
+		platzierungenPruefen(Minecraft.getInstance().level, true);
+		boolean mitLohn = lohnAktiv();
 		long gesamt = jetzt - s.start;
 		long netto = netto(jetzt);
 		int prozent = produktivitaet(jetzt);
@@ -274,7 +292,8 @@ public final class SchichtManager {
 		e.wegMs = s.wegMs;
 		e.bloeckeAbgebaut = s.bloeckeAbgebaut;
 		e.bloeckeGesetzt = s.bloeckeGesetzt;
-		e.stundenlohn = cfg.stundenlohn;
+		e.stundenlohn = cfg.proBlock ? 0 : cfg.stundenlohn;
+		e.proBlock = cfg.proBlock;
 		e.abzugStunden = s.abzugStunden;
 		e.auszahlung = lohn[2];
 		statistik.schichten.add(e);
@@ -285,7 +304,7 @@ public final class SchichtManager {
 		if (p != null) inventarBericht(p, "bei Feierabend");
 
 		chat("Schicht beendet. Netto: " + Zeit.dauer(netto) + " (" + prozent + " % produktiv)"
-				+ (cfg.stundenlohn > 0 ? " · Auszahlung: " + geld(lohn[2]) : "") + ".", ChatFormatting.AQUA);
+				+ (mitLohn ? " · Auszahlung: " + geld(lohn[2]) : "") + ".", ChatFormatting.AQUA);
 		Discord.Nachricht n = Discord.nachricht("🔵 Schicht beendet",
 				"**" + spieler() + "** hat um **" + Zeit.uhrzeit(jetzt) + "** Feierabend gemacht.", Discord.BLAU)
 				.feld("Zeitraum", Zeit.uhrzeit(s.start) + " – " + Zeit.uhrzeit(jetzt), true)
@@ -295,12 +314,14 @@ public final class SchichtManager {
 				.feld("AFK (abgezogen)", s.afkAnzahl + "× · " + Zeit.dauer(s.afkMs), true)
 				.feld("Weggeteleportiert (abgezogen)", s.wegAnzahl + "× · " + Zeit.dauer(s.wegMs), true)
 				.feld("Produktivität", prozent + " % " + bewertung(prozent), true)
-				.feld("Blöcke", s.bloeckeAbgebaut + " abgebaut · " + s.bloeckeGesetzt + " gesetzt", false);
+				.feld("Blöcke", s.bloeckeAbgebaut + " abgebaut · " + s.bloeckeGesetzt + " gesetzt · "
+						+ proStunde(s.bloeckeGesetzt, netto) + " /h", false);
 		if (!s.gesetztNachArt.isEmpty()) n.feld("Meiste gesetzte Blöcke", artenListe(netto, 5), false);
 		n.feld("Verwarnungen", s.verwarnungen + " in dieser Schicht · " + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + " offen", true)
 				.feld("Verdächtige Items", s.verdaechtigeFlags + "× geflaggt", true);
-		if (cfg.stundenlohn > 0) {
-			n.feld("Verdienst", geld(lohn[0]) + " (" + geld(cfg.stundenlohn) + "/h)", true)
+		if (!s.bezahltAnzahl.isEmpty()) n.feld("Bezahlte Blöcke", bezahltListe(netto), false);
+		if (mitLohn) {
+			n.feld("Verdienst", geld(lohn[0]) + " (" + lohnText() + ")", true)
 					.feld("Abzug", s.abzugStunden + " h · " + geld(lohn[1]), true)
 					.feld("Auszahlung", "**" + geld(lohn[2]) + "**", true);
 		}
@@ -310,6 +331,7 @@ public final class SchichtManager {
 
 		s = null;
 		offen.clear();
+		bezahlteOrte.clear();
 		Speicher.loeschen(SCHICHT);
 		panelAktualisieren();
 	}
@@ -324,7 +346,8 @@ public final class SchichtManager {
 		chat("Gestartet: " + Zeit.uhrzeit(s.start) + " · Gesamt: " + Zeit.dauer(jetzt - s.start), ChatFormatting.WHITE);
 		chat("Netto: " + Zeit.dauer(netto(jetzt)) + " · Pausen: " + Zeit.dauer(pausenGesamt(jetzt))
 				+ " · AFK: " + Zeit.dauer(afkGesamt(jetzt)), ChatFormatting.WHITE);
-		if (cfg.stundenlohn > 0) chat("Verdienst bisher: " + geld(lohn(netto(jetzt), s.abzugStunden)[2]), ChatFormatting.WHITE);
+		chat("Blöcke gesetzt: " + s.bloeckeGesetzt + " · " + proStunde(s.bloeckeGesetzt, netto(jetzt)) + " /h", ChatFormatting.WHITE);
+		if (lohnAktiv()) chat("Verdienst bisher: " + geld(lohn(netto(jetzt), s.abzugStunden)[2]), ChatFormatting.WHITE);
 		chat("Verwarnungen: " + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + " · Mehr im Menü: /antiazb", ChatFormatting.GRAY);
 	}
 
@@ -404,6 +427,77 @@ public final class SchichtManager {
 				.feld("Schicht", s == null ? "keine aktiv" : zustand(), true), Hook.HAUPT);
 		panelAktualisieren();
 		return "Stundenlohn: " + geld(alt) + " → " + geld(neu);
+	}
+
+	/** Zwischen Stundenlohn und Blocklohn umschalten. Bisher Verdientes bleibt, der neue Lohn gilt ab jetzt. */
+	private static String lohnartSetzen(boolean proBlock, String admin) {
+		String art = proBlock ? "Blocklohn" : "Stundenlohn";
+		if (cfg.proBlock == proBlock) return "**" + spieler() + "** hat schon " + art + ".";
+		if (s != null) {
+			platzierungenPruefen(Minecraft.getInstance().level, true); // noch zur alten Lohnart
+			long netto = netto(jetzt());
+			if (proBlock) s.festLohn += stundenVerdienst(netto);
+			else s.stundenAbMs = netto;
+		}
+		cfg.proBlock = proBlock;
+		Speicher.speichern(CONFIG, cfg);
+		speichernSchicht();
+		standMerken();
+		chat("Admin " + admin + " hat dich auf " + art + " umgestellt.", ChatFormatting.AQUA);
+		an(Discord.nachricht("🔁 Lohnart geändert", "**Admin " + admin + "** hat **" + spieler() + "** auf **" + art + "** umgestellt. "
+				+ "Bisher Verdientes bleibt erhalten.", Discord.BLAU).feld("Lohn ab jetzt", lohnText(), true), Hook.HAUPT);
+		return "**" + spieler() + "** hat jetzt **" + art + "** (" + lohnText() + ")."
+				+ (proBlock && !blockpreiseGesetzt() ? "\n⚠️ Es ist noch kein Blockpreis eingestellt. Wähle im Admin-Panel einen Block aus." : "")
+				+ (!proBlock && cfg.stundenlohn <= 0 ? "\n⚠️ Es ist kein Stundenlohn gesetzt. Setze ihn mit `/lohn`." : "");
+	}
+
+	private static String blockpreisSetzen(String block, String preis, String admin) {
+		String k = Blockpreise.ausEingabe(block);
+		if (k == null) return "Unbekannter Block: " + kurz(block) + ". Beispiele: `stone_bricks`, `minecraft:oak_planks` oder `Oak Planks`.";
+		double neu = Blockpreise.preis(preis);
+		if (neu < 0) return "Ungültiger Preis. Beispiele: `500`, `0,5`, `1.500`, `1,5k` (0 = kein Geld).";
+		double alt = cfg.blockPreise.getOrDefault(k, 0.0);
+		String name = Blockpreise.name(k);
+		if (alt == neu) return "**" + name + "**: Preis ist schon " + preisText(neu) + ".";
+		platzierungenPruefen(Minecraft.getInstance().level, true); // noch zum alten Preis
+		if (neu > 0) cfg.blockPreise.put(k, neu);
+		else cfg.blockPreise.remove(k);
+		preisStand++;
+		Speicher.speichern(CONFIG, cfg);
+		speichernSchicht();
+		standMerken();
+		chat("Blockpreis " + name + ": " + preisText(neu) + " (geändert von Admin " + admin + ")", ChatFormatting.GREEN);
+		an(Discord.nachricht("🧱 Blockpreis geändert", "**Admin " + admin + "** hat den Preis für **" + name + "** bei **" + spieler()
+				+ "** von **" + preisText(alt) + "** auf **" + preisText(neu) + "** geändert. Er gilt für alle Blöcke ab jetzt.", Discord.BLAU), Hook.HAUPT);
+		return "**" + name + "**: " + preisText(alt) + " → **" + preisText(neu) + "**"
+				+ (cfg.proBlock ? "" : "\nℹ️ **" + spieler() + "** hat gerade Stundenlohn. Blockpreise zählen erst nach dem Umstellen auf Blocklohn.");
+	}
+
+	private static String preisText(double preis) {
+		return preis > 0 ? Blockpreise.text(preis) + " pro Block" : "kein Preis";
+	}
+
+	private static String blockpreisListe() {
+		StringBuilder sb = new StringBuilder("**Blockpreise von " + spieler() + "** (" + (cfg.proBlock ? "Blocklohn aktiv" : "gerade Stundenlohn") + ")\n");
+		for (String k : Blockpreise.alle(cfg.blockPreise)) {
+			sb.append("• ").append(Blockpreise.name(k)).append(": ").append(preisText(cfg.blockPreise.getOrDefault(k, 0.0))).append('\n');
+		}
+		return sb.toString();
+	}
+
+	private static boolean blockpreiseGesetzt() {
+		return !cfg.blockPreise.isEmpty();
+	}
+
+	/** Gibt es in dieser Schicht etwas zu verdienen? */
+	public static boolean lohnAktiv() {
+		return (cfg.proBlock ? blockpreiseGesetzt() : cfg.stundenlohn > 0) || (s != null && (s.festLohn > 0 || s.blockGeld > 0));
+	}
+
+	/** "1,5 Mio/h" oder "pro Block, 3 Preise". */
+	public static String lohnText() {
+		if (cfg.proBlock) return blockpreiseGesetzt() ? "pro Block, " + cfg.blockPreise.size() + (cfg.blockPreise.size() == 1 ? " Preis" : " Preise") : "pro Block, noch kein Preis";
+		return cfg.stundenlohn > 0 ? geld(cfg.stundenlohn) + "/h" : "nicht gesetzt";
 	}
 
 	public static void hauptServerSetzen(String eingabe) {
@@ -547,7 +641,7 @@ public final class SchichtManager {
 
 		if (s.status != Status.LAEUFT || p == null || mc.level == null) return;
 
-		platzierungenPruefen(mc.level);
+		platzierungenPruefen(mc.level, false);
 
 		double x = p.getX(), y = p.getY(), z = p.getZ();
 		float yaw = p.getYRot(), pitch = p.getXRot();
@@ -602,8 +696,12 @@ public final class SchichtManager {
 		}
 	}
 
-	public static void blockAbgebaut() {
-		if (s == null || s.status != Status.LAEUFT) return;
+	public static void blockAbgebaut(Level level, BlockPos pos) {
+		if (s == null) return;
+		// Auch in der Pause: selbst gesetzte und schon bezahlte Blöcke werden wieder abgezogen.
+		List<Bezahlt> bezahlt = aufArbeitsServer() ? bezahlteOrte.remove(new Ort(dimension(level), pos.immutable())) : null;
+		if (bezahlt != null) for (Bezahlt b : bezahlt) buchen(b.schluessel, -1, -b.betrag);
+		if (s.status != Status.LAEUFT) return;
 		s.bloeckeAbgebaut++;
 		aktivitaet();
 	}
@@ -611,8 +709,9 @@ public final class SchichtManager {
 	public static void blockSetzenVersucht(Level level, BlockPos geklickt, BlockPos daneben, Block block) {
 		if (s == null || s.status != Status.LAEUFT) return;
 		aktivitaet();
-		offen.add(new Platzierung(new BlockPos[]{geklickt, daneben},
-				new BlockState[]{level.getBlockState(geklickt), level.getBlockState(daneben)}, block, ticks + 20));
+		offen.add(new Platzierung(new BlockPos[]{geklickt.immutable(), daneben.immutable()},
+				new BlockState[]{level.getBlockState(geklickt), level.getBlockState(daneben)}, block, ticks,
+				s.wegSeit == 0 && aufArbeitsServer()));
 	}
 
 	public static void weltBetreten() {
@@ -686,7 +785,8 @@ public final class SchichtManager {
 			chat("⚠ " + WARNUNGEN_BIS_ABZUG + " Verwarnungen: 1 Stunde Lohn wird abgezogen!", ChatFormatting.DARK_RED);
 			an(Discord.nachricht("💸 Lohnabzug: 1 Stunde",
 					WARNUNGEN_BIS_ABZUG + " Verwarnungen erreicht. **" + spieler() + "** wird 1 Stunde Lohn abgezogen"
-							+ (cfg.stundenlohn > 0 ? " (**" + geld(cfg.stundenlohn) + "**)." : " (kein Stundenlohn eingetragen)."), Discord.ROT)
+							+ (cfg.proBlock ? " (beim Blocklohn: der Durchschnittsverdienst pro Stunde, gerade **" + geld(stundensatz(netto(jetzt()))) + "**)."
+							: cfg.stundenlohn > 0 ? " (**" + geld(cfg.stundenlohn) + "**)." : " (kein Stundenlohn eingetragen)."), Discord.ROT)
 					.feld("Abzug in dieser Schicht", s.abzugStunden + " h", true)
 					.feld("Abzug insgesamt", statistik.abzugStundenGesamt + " h", true), Hook.HAUPT);
 		}
@@ -768,24 +868,66 @@ public final class SchichtManager {
 
 	// ================================================================== Blöcke
 
-	private static void platzierungenPruefen(Level level) {
+	/** Zählt Blöcke, die nach der Wartezeit noch stehen. {@code sofort} = nicht warten (vor Pause, Feierabend, Preisänderung). */
+	private static void platzierungenPruefen(Level level, boolean sofort) {
+		if (s == null || level == null) {
+			offen.clear();
+			return;
+		}
 		Iterator<Platzierung> it = offen.iterator();
 		while (it.hasNext()) {
 			Platzierung pl = it.next();
-			boolean gesetzt = false;
+			if (!sofort && ticks - pl.start < BESTAETIGUNG) continue;
+			it.remove();
 			for (int i = 0; i < pl.orte.length; i++) {
-				if (level.getBlockState(pl.orte[i]).is(pl.block) && !pl.vorher[i].is(pl.block)) {
-					gesetzt = true;
-					break;
-				}
-			}
-			if (gesetzt) {
+				if (!istGesetzt(pl.vorher[i], level.getBlockState(pl.orte[i]), pl.block)) continue;
+				Aenderung a = new Aenderung(pl.orte[i], pl.vorher[i]);
+				if (gezaehlt.getOrDefault(a, -1) >= pl.start) continue; // derselbe Block, nur mehrmals geklickt
+				gezaehlt.put(a, ticks);
 				blockGesetzt(pl.block);
-				it.remove();
-			} else if (ticks > pl.ablauf) {
-				it.remove();
+				if (pl.bezahlt && cfg.proBlock) bezahlen(level, pl.orte[i], pl.block);
+				break;
 			}
 		}
+		if (offen.isEmpty()) gezaehlt.clear();
+	}
+
+	/** Neuer Block, oder eine zweite Stufe auf eine vorhandene (wird zur Doppelstufe). */
+	private static boolean istGesetzt(BlockState vorher, BlockState jetzt, Block block) {
+		if (!jetzt.is(block)) return false;
+		if (!vorher.is(block)) return true;
+		return jetzt.hasProperty(BlockStateProperties.SLAB_TYPE) && jetzt.getValue(BlockStateProperties.SLAB_TYPE) == SlabType.DOUBLE
+				&& vorher.getValue(BlockStateProperties.SLAB_TYPE) != SlabType.DOUBLE;
+	}
+
+	private static boolean aufArbeitsServer() {
+		return cfg.hauptServer.isEmpty() || istHaupt(aktuellerServer);
+	}
+
+	private static void bezahlen(Level level, BlockPos pos, Block block) {
+		String k = Blockpreise.bezahltAls(Blockpreise.id(block), cfg.blockPreise);
+		if (k == null) return;
+		double preis = cfg.blockPreise.get(k);
+		buchen(k, 1, preis);
+		bezahlteOrte.computeIfAbsent(new Ort(dimension(level), pos), x -> new ArrayList<>(1)).add(new Bezahlt(k, preis));
+	}
+
+	private static void buchen(String schluessel, int anzahl, double betrag) {
+		s.blockGeld = Math.max(0, s.blockGeld + betrag);
+		s.bezahltAnzahl.merge(schluessel, anzahl, Integer::sum);
+		s.bezahltGeld.merge(schluessel, betrag, Double::sum);
+	}
+
+	/** Bezahlte Blöcke dieser Schicht: Anzahl, Rate pro Stunde und Verdienst. */
+	private static String bezahltListe(long netto) {
+		StringBuilder sb = new StringBuilder();
+		for (Map.Entry<String, Integer> e : s.bezahltAnzahl.entrySet()) {
+			sb.append("**").append(Blockpreise.name(e.getKey())).append("**: ").append(e.getValue()).append("× · ")
+					.append(proStunde(e.getValue(), netto)).append(" /h · ")
+					.append(Blockpreise.text(s.bezahltGeld.getOrDefault(e.getKey(), 0.0))).append('\n');
+		}
+		// Discord erlaubt 1024 Zeichen pro Feld, die Summe kommt noch dazu
+		return sb.length() > 900 ? sb.substring(0, sb.lastIndexOf("\n", 900)) + "\n…\n" : sb.toString();
 	}
 
 	private static void blockGesetzt(Block block) {
@@ -808,6 +950,8 @@ public final class SchichtManager {
 				.feld("Gesetzt gesamt", String.valueOf(s.bloeckeGesetzt), true)
 				.feld("Blöcke pro Stunde", proStunde(s.bloeckeGesetzt, netto) + " /h", true);
 		if (!s.gesetztNachArt.isEmpty()) n.feld("Pro Art", artenListe(netto, 15), false);
+		if (cfg.proBlock) n.feld("Blocklohn (Schicht)", s.bezahltAnzahl.isEmpty() ? "Noch keine bezahlten Blöcke."
+				: bezahltListe(netto) + "Zusammen: **" + Blockpreise.text(s.blockGeld) + "**", false);
 		an(n, Hook.BLOCK);
 		gesetztSeitBericht = 0;
 	}
@@ -872,7 +1016,11 @@ public final class SchichtManager {
 	}
 
 	private static String dimension(LocalPlayer p) {
-		return p.level().dimension().identifier().toString();
+		return dimension(p.level());
+	}
+
+	private static String dimension(Level level) {
+		return level.dimension().identifier().toString();
 	}
 
 	/** Abstand zum Arbeitspunkt; das Ende zählt immer als weit weg (außer man arbeitet dort). */
@@ -1025,9 +1173,23 @@ public final class SchichtManager {
 
 	/** [Verdienst, Abzug, Auszahlung] in Millionen. */
 	public static double[] lohn(long nettoMs, int abzugStunden) {
-		double brutto = nettoMs / 3_600_000.0 * cfg.stundenlohn;
-		double abzug = abzugStunden * cfg.stundenlohn;
+		double brutto = brutto(nettoMs);
+		double abzug = abzugStunden * stundensatz(nettoMs);
 		return new double[]{brutto, abzug, Math.max(0, brutto - abzug)};
+	}
+
+	/** Verdienst der Schicht in Mio: Stundenlohn, Blocklohn und alles aus der Zeit vor einem Wechsel. */
+	private static double brutto(long nettoMs) {
+		return s.festLohn + s.blockGeld / 1_000_000 + (cfg.proBlock ? 0 : stundenVerdienst(nettoMs));
+	}
+
+	private static double stundenVerdienst(long nettoMs) {
+		return Math.max(0, nettoMs - s.stundenAbMs) / 3_600_000.0 * cfg.stundenlohn;
+	}
+
+	/** Was eine Stunde Abzug kostet: der Stundenlohn, beim Blocklohn der Durchschnittsverdienst pro Stunde. */
+	private static double stundensatz(long nettoMs) {
+		return cfg.proBlock ? brutto(nettoMs) * 3_600_000.0 / Math.max(nettoMs, 60_000L) : cfg.stundenlohn;
 	}
 
 	public static long proStunde(int anzahl, long nettoMs) {
@@ -1159,6 +1321,13 @@ public final class SchichtManager {
 				double mio = parseMio(o.getOrDefault("mio", ""));
 				yield mio < 0 || mio > 100_000 ? "Ungültiger Betrag. Beispiel: 1,5 (= 1,5 Mio pro Stunde)" : lohnSetzen(mio, admin);
 			}
+			case "lohnart" -> switch (o.getOrDefault("art", "")) {
+				case "bloecke" -> lohnartSetzen(true, admin);
+				case "stunden" -> lohnartSetzen(false, admin);
+				default -> "Unbekannte Lohnart.";
+			};
+			case "blockpreis" -> blockpreisSetzen(o.getOrDefault("block", ""), o.getOrDefault("preis", ""), admin);
+			case "blockpreise" -> blockpreisListe();
 			case "erlauben", "verbieten" -> {
 				Item item = Inventar.itemAusId(o.getOrDefault("item", "").trim().toLowerCase(Locale.ROOT));
 				yield item == null ? "Unbekannte Item-ID. Beispiel: minecraft:oak_planks" : itemErlauben(item, befehl.equals("erlauben"), admin);
@@ -1171,6 +1340,16 @@ public final class SchichtManager {
 				an(Discord.nachricht("🔌 Getrennt", "**Admin " + admin + "** hat **" + spieler()
 						+ "** getrennt. Der Schlüssel ist ungültig, der Spieler kann die Optionen wieder selbst einstellen.", Discord.ORANGE), Hook.HAUPT);
 				yield "**" + spieler() + "** wird getrennt. Die Kanäle bleiben bestehen; mit `/schluessel` bekommt er einen neuen Schlüssel.";
+			}
+			case "announce" -> {
+				if (p == null) yield "Spieler ist gerade nicht in einer Welt.";
+				String text = o.getOrDefault("text", "").trim();
+				if (text.isEmpty()) yield "Bitte einen Text eingeben.";
+				if (text.length() > Announcement.MAX_ZEICHEN) yield "Der Text ist zu lang (höchstens " + Announcement.MAX_ZEICHEN + " Zeichen).";
+				Announcement.zeigen(p, text);
+				chat("Announcement von Admin " + admin + ": " + text, ChatFormatting.RED); // zum Nachlesen
+				an(Discord.nachricht("📢 Announcement", "**Admin " + admin + "** an **" + spieler() + "**:\n" + text, Discord.LILA), Hook.HAUPT);
+				yield "📢 Announcement wird **" + spieler() + "** groß angezeigt:\n" + text;
 			}
 			case "nachricht" -> {
 				if (p == null) yield "Spieler ist gerade nicht in einer Welt.";
@@ -1190,8 +1369,10 @@ public final class SchichtManager {
 			sb.append("Netto: ").append(Zeit.dauer(netto(j))).append(" · Pausen: ").append(Zeit.dauer(pausenGesamt(j)))
 					.append(" · AFK: ").append(Zeit.dauer(afkGesamt(j)))
 					.append(" · Weg: ").append(Zeit.dauer(wegGesamt(j))).append("\n")
-					.append("Arbeitspunkt: ").append(arbeitspunkt()).append("\n");
+					.append("Arbeitspunkt: ").append(arbeitspunkt()).append("\n")
+					.append("Gesetzt: ").append(s.bloeckeGesetzt).append(" Blöcke · ").append(proStunde(s.bloeckeGesetzt, netto(j))).append(" /h\n");
 		}
+		sb.append("Lohn: ").append(lohnText()).append("\n");
 		sb.append("Offen zu zahlen: **").append(geld(offenerLohn())).append("** · Verwarnungen: ")
 				.append(statistik.warnungen).append("/").append(WARNUNGEN_BIS_ABZUG);
 		return sb.toString();
@@ -1206,7 +1387,7 @@ public final class SchichtManager {
 
 	private static String auszahlen(String admin) {
 		double betrag = offenerLohn();
-		if (betrag <= 0.004) return "Es ist nichts offen.";
+		if (betrag < 0.000001) return "Es ist nichts offen.";
 		statistik.ausgezahltGesamt += betrag;
 		statistik.offenEuro = 0;
 		if (s != null) {
@@ -1245,26 +1426,55 @@ public final class SchichtManager {
 		}
 		n.feld("Heute", Zeit.dauer(summeAb(heuteStart())), true)
 				.feld("Diese Woche", Zeit.dauer(summeAb(wocheStart())), true)
-				.feld("Stundenlohn", cfg.stundenlohn > 0 ? geld(cfg.stundenlohn) : "nicht gesetzt", true)
+				.feld("Lohnart", (cfg.proBlock ? "🧱 " : "⏱️ ") + lohnText(), true)
 				.feld("💰 Offen zu zahlen", "**" + geld(offenerLohn()) + "**", true)
 				.feld("Ausgezahlt insgesamt", geld(statistik.ausgezahltGesamt), true)
 				.feld("Verwarnungen", statistik.warnungen + " / " + WARNUNGEN_BIS_ABZUG, true)
 				.feld("Lohnabzüge insgesamt", statistik.abzugStundenGesamt + " h", true)
 				.feld("Verdächtige Items (Schicht)", s == null ? "–" : s.verdaechtigeFlags + "×", true);
+		if (s != null) {
+			n.feld("🧱 Gesetzt pro Stunde", "**Alle Blöcke**: " + s.bloeckeGesetzt + " gesetzt · " + proStunde(s.bloeckeGesetzt, netto(j)) + " /h\n"
+					+ artenListe(netto(j), 10), false);
+			if (!s.bezahltAnzahl.isEmpty()) n.feld("🧱 Bezahlte Blöcke (Schicht)", bezahltListe(netto(j)) + "Zusammen: **" + Blockpreise.text(s.blockGeld) + "**", false);
+		}
 
 		JsonArray reihen = new JsonArray();
 		reihen.add(reihe(knopf(3, "💰 Ausgezahlt (Reset)", "auszahlen"), knopf(2, "♻️ Verwarnungen reset", "verwarnungen-reset"),
 				knopf(2, "🎒 Inventar", "inventar"), knopf(1, "🔄 Aktualisieren", "aktualisieren")));
 		reihen.add(reihe(knopf(2, "⏸️ Pause", "pause"), knopf(2, "▶️ Weiter", "weiter"),
 				knopf(4, "⚠️ Verwarnen", "verwarnen"), knopf(4, "⏹️ Schicht beenden", "stop")));
+		reihen.add(reihe(cfg.proBlock ? knopf(1, "⏱️ Auf Stundenlohn umstellen", "lohnart:stunden") : knopf(1, "🧱 Auf Blocklohn umstellen", "lohnart:bloecke"),
+				knopf(2, "➕ Eigener Block", "block-neu"), knopf(2, "📋 Alle Blockpreise", "blockpreise"),
+				knopf(3, "📢 Announcement", "announce")));
+		reihen.add(reihe(blockAuswahl()));
 		// Kurzinfo für die Übersicht aller Arbeiter auf dem Server
 		JsonObject info = new JsonObject();
 		info.addProperty("zustand", offline ? "offline" : s == null ? "frei" : s.status == Status.PAUSE ? "pause" : s.wegSeit > 0 ? "weg" : s.afkSeit > 0 ? "afk" : "arbeitet");
 		info.addProperty("schicht", s == null ? "" : Zeit.dauer(netto(j)));
 		info.addProperty("heute", Zeit.dauer(summeAb(heuteStart())));
 		info.addProperty("offen", geld(offenerLohn()));
+		info.addProperty("rate", s == null ? "" : proStunde(s.bloeckeGesetzt, netto(j)) + " Blöcke/h");
 		info.addProperty("server", offline ? "" : aktuellerServer());
 		DiscordBot.panel(n.embed(spieler()), reihen, info);
+	}
+
+	/** Auswahlmenü: Block wählen, dann fragt der Server nach dem Preis. Discord erlaubt höchstens 25 Einträge. */
+	private static JsonObject blockAuswahl() {
+		JsonArray optionen = new JsonArray();
+		for (String k : Blockpreise.alle(cfg.blockPreise)) {
+			if (optionen.size() == 25) break;
+			JsonObject o = new JsonObject();
+			o.addProperty("label", Blockpreise.name(k));
+			o.addProperty("value", k);
+			o.addProperty("description", preisText(cfg.blockPreise.getOrDefault(k, 0.0)));
+			optionen.add(o);
+		}
+		JsonObject m = new JsonObject();
+		m.addProperty("type", 3);
+		m.addProperty("custom_id", "azb:block-preis:" + preisStand);
+		m.addProperty("placeholder", "🧱 Blockpreis einstellen: Block wählen…");
+		m.add("options", optionen);
+		return m;
 	}
 
 	private static JsonObject knopf(int stil, String text, String id) {
@@ -1347,7 +1557,9 @@ public final class SchichtManager {
 
 	private static String einstellungenText() {
 		return "**Einstellungen von " + spieler() + "**\n"
-				+ "Stundenlohn: **" + (cfg.stundenlohn > 0 ? geld(cfg.stundenlohn) : "nicht gesetzt") + "**\n"
+				+ "Lohnart: **" + (cfg.proBlock ? "Blocklohn" : "Stundenlohn") + "** (ändern im Admin-Panel oder mit /lohnart)\n"
+				+ "Stundenlohn: **" + (cfg.stundenlohn > 0 ? geld(cfg.stundenlohn) : "nicht gesetzt") + "** · Blockpreise: **"
+				+ cfg.blockPreise.size() + "** (siehe /blockpreise)\n"
 				+ "Hauptserver: **" + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer) + "**\n"
 				+ "AFK nach: **" + cfg.afkSekunden + " s** · Pausen-Erinnerung: **"
 				+ (cfg.pausenErinnerungMinuten == 0 ? "aus" : cfg.pausenErinnerungMinuten + " min") + "**\n"
@@ -1469,6 +1681,8 @@ public final class SchichtManager {
 		List<String> items = new ArrayList<>(cfg.erlaubteItems);
 		items.sort(null);
 		return "v2|Lohn: " + cfg.stundenlohn + " Mio · Hauptserver: " + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer)
+				+ (cfg.proBlock ? " · Lohnart: pro Block" : "")
+				+ (cfg.blockPreise.isEmpty() ? "" : " · Blockpreise: " + new TreeMap<>(cfg.blockPreise))
 				+ " · Erlaubte Items: " + (items.isEmpty() ? "–" : String.join(", ", items));
 	}
 

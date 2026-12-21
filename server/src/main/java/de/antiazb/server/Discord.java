@@ -340,6 +340,7 @@ final class Discord {
 				sb.append("**").append(s.name).append("**");
 				if (kanal != null) sb.append(" <#").append(kanal).append('>');
 				if (i != null) {
+					if (!z.equals("offline") && i.has("rate") && !text(i, "rate").isEmpty()) sb.append(" · ").append(text(i, "rate"));
 					if (z.equals("arbeitet") || z.equals("weg") || z.equals("afk") || z.equals("pause")) {
 						sb.append(" · Schicht ").append(text(i, "schicht"));
 						if (s.zustandSeit > 0) sb.append(" · seit <t:").append(s.zustandSeit / 1000).append(":R>");
@@ -417,6 +418,13 @@ final class Discord {
 		l.add(befehl("verwarnungen-reset", "Verwarnungen auf 0 setzen"));
 		l.add(befehl("verwarnen", "Eine Verwarnung geben", option(3, "grund", "Grund", false)));
 		l.add(befehl("lohn", "Stundenlohn setzen (in Millionen)", option(3, "mio", "z. B. 1,5 = 1,5 Mio pro Stunde", true)));
+		JsonObject art = option(3, "art", "Wonach bezahlt wird", true);
+		art.add("choices", AzbServer.array(auswahl("Blocklohn (pro platziertem Block)", "bloecke"), auswahl("Stundenlohn", "stunden")));
+		l.add(befehl("lohnart", "Zwischen Stundenlohn und Blocklohn umstellen", art));
+		l.add(befehl("blockpreis", "Preis pro platziertem Block setzen",
+				option(3, "block", "z. B. hopper, glass, stone_bricks oder Oak Planks", true),
+				option(3, "preis", "Preis pro Block, z. B. 500 oder 1,5k (0 = kein Geld)", true)));
+		l.add(befehl("blockpreise", "Alle Blockpreise anzeigen"));
 		l.add(befehl("einstellungen", "Einstellungen anzeigen oder ändern (ohne Optionen = anzeigen)",
 				option(3, "lohn", "Stundenlohn in Mio, z. B. 1,5", false),
 				option(3, "hauptserver", "Server-Adresse, z. B. hugosmp.net", false),
@@ -432,6 +440,9 @@ final class Discord {
 		l.add(befehl("erlauben", "Item erlauben", option(3, "item", "Item-ID, z. B. minecraft:oak_planks", true)));
 		l.add(befehl("verbieten", "Item verbieten", option(3, "item", "Item-ID, z. B. minecraft:diamond", true)));
 		l.add(befehl("hauptserver", "Arbeits-Server setzen", option(3, "adresse", "Server-Adresse", true)));
+		JsonObject text = option(3, "text", "Text, höchstens 200 Zeichen", true);
+		text.addProperty("max_length", 200);
+		l.add(befehl("announce", "Announcement groß auf dem Bildschirm des Spielers anzeigen", text));
 		l.add(befehl("nachricht", "Nachricht im Spiel anzeigen", option(3, "text", "Text", true)));
 		Antwort a = rest("PUT", "/applications/" + appId + "/guilds/" + konfig.serverId + "/commands", l);
 		if (!a.ok()) log("Slash-Befehle nicht registriert: HTTP " + a.code + " " + a.text);
@@ -455,6 +466,13 @@ final class Discord {
 		o.addProperty("name", name);
 		o.addProperty("description", beschreibung);
 		o.addProperty("required", pflicht);
+		return o;
+	}
+
+	private static JsonObject auswahl(String name, String wert) {
+		JsonObject o = new JsonObject();
+		o.addProperty("name", name);
+		o.addProperty("value", wert);
 		return o;
 	}
 
@@ -490,7 +508,29 @@ final class Discord {
 					for (JsonElement e : data.getAsJsonArray("options")) opts.put(text(e.getAsJsonObject(), "name"), text(e.getAsJsonObject(), "value"));
 				}
 			} else if (typ == 3) {
-				befehl = text(data, "custom_id").replaceFirst("^azb:", "");
+				// Knöpfe und Menüs heißen "azb:befehl" oder "azb:befehl:zusatz"
+				String[] teile = text(data, "custom_id").replaceFirst("^azb:", "").split(":", 2);
+				befehl = teile[0];
+				if (befehl.equals("lohnart") && teile.length == 2) opts.put("art", teile[1]);
+				if (befehl.equals("block-neu") || befehl.equals("block-preis") || befehl.equals("announce")) {
+					Spieler s = AzbServer.spielerNachKanal(text(d, "channel_id"));
+					if (s == null || !s.online()) {
+						antworten(id, itoken, "Der Spieler ist gerade nicht im Spiel. Das geht nur, wenn das Spiel läuft.");
+						return;
+					}
+					fensterOeffnen(id, itoken, befehl.equals("announce") ? announceFenster(s.name)
+							: preisFenster(d, befehl.equals("block-neu") ? null : data.getAsJsonArray("values").get(0).getAsString()));
+					return;
+				}
+			} else if (typ == 5) { // abgeschicktes Eingabefenster (Blockpreis oder Announcement)
+				String[] teile = text(data, "custom_id").replaceFirst("^azb:", "").split(":", 2);
+				befehl = teile[0];
+				if (teile.length == 2) opts.put("block", teile[1]);
+				for (JsonElement r : data.getAsJsonArray("components")) {
+					for (JsonElement f : r.getAsJsonObject().getAsJsonArray("components")) {
+						opts.put(text(f.getAsJsonObject(), "custom_id"), text(f.getAsJsonObject(), "value"));
+					}
+				}
 			} else {
 				return;
 			}
@@ -530,6 +570,69 @@ final class Discord {
 			log("Interaktion fehlgeschlagen: " + e);
 			antworten(id, itoken, "Fehler: " + e.getMessage());
 		}
+	}
+
+	private static void fensterOeffnen(String id, String itoken, JsonObject fenster) {
+		Antwort a = rest("POST", "/interactions/" + id + "/" + itoken + "/callback", fenster);
+		if (!a.ok()) log("Eingabefenster konnte nicht geöffnet werden (HTTP " + a.code + ").");
+	}
+
+	/** Eingabefenster für ein Announcement: Der Admin schreibt den Text selbst. */
+	private static JsonObject announceFenster(String spieler) {
+		JsonObject zeile = eingabe("text", "Text (erscheint groß auf dem Bildschirm)", "z. B. Sofort zum Lager kommen!", 200);
+		zeile.getAsJsonArray("components").get(0).getAsJsonObject().addProperty("style", 2); // mehrzeilig
+		return fenster("azb:announce", "Announcement an " + spieler, AzbServer.array(zeile));
+	}
+
+	/** Eingabefenster für einen Blockpreis. {@code block} null = der Admin gibt auch den Block ein. */
+	private static JsonObject preisFenster(JsonObject d, String block) {
+		String name = "", bisher = "";
+		if (block != null) { // Name und bisheriger Preis stehen im Auswahlmenü der Nachricht
+			name = block;
+			for (JsonElement r : d.getAsJsonObject("message").getAsJsonArray("components")) {
+				for (JsonElement k : r.getAsJsonObject().getAsJsonArray("components")) {
+					if (!k.getAsJsonObject().has("options")) continue;
+					for (JsonElement o : k.getAsJsonObject().getAsJsonArray("options")) {
+						if (!block.equals(text(o.getAsJsonObject(), "value"))) continue;
+						name = text(o.getAsJsonObject(), "label");
+						bisher = text(o.getAsJsonObject(), "description");
+					}
+				}
+			}
+		}
+		JsonArray reihen = new JsonArray();
+		if (block == null) reihen.add(eingabe("block", "Block (ID oder Name)", "z. B. stone_bricks oder Oak Planks", 80));
+		reihen.add(eingabe("preis", "Preis pro platziertem Block (0 = kein Geld)",
+				bisher.isEmpty() ? "z. B. 500 oder 1,5k" : "Bisher: " + bisher, 20));
+		return fenster(block == null ? "azb:blockpreis" : "azb:blockpreis:" + block,
+				block == null ? "Eigenen Block hinzufügen" : "Blockpreis: " + name, reihen);
+	}
+
+	private static JsonObject fenster(String customId, String titel, JsonArray reihen) {
+		JsonObject data = new JsonObject();
+		data.addProperty("custom_id", customId);
+		data.addProperty("title", titel.length() > 45 ? titel.substring(0, 44) + "…" : titel);
+		data.add("components", reihen);
+		JsonObject body = new JsonObject();
+		body.addProperty("type", 9);
+		body.add("data", data);
+		return body;
+	}
+
+	private static JsonObject eingabe(String feld, String titel, String hinweis, int max) {
+		JsonObject t = new JsonObject();
+		t.addProperty("type", 4);
+		t.addProperty("custom_id", feld);
+		t.addProperty("label", titel);
+		t.addProperty("style", 1);
+		t.addProperty("required", true);
+		t.addProperty("min_length", 1);
+		t.addProperty("max_length", max);
+		t.addProperty("placeholder", hinweis);
+		JsonObject r = new JsonObject();
+		r.addProperty("type", 1);
+		r.add("components", AzbServer.array(t));
+		return r;
 	}
 
 	private static String benutzer(JsonObject d) {

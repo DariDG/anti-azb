@@ -5,6 +5,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -12,6 +13,8 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.FormattedText;
+import net.minecraft.resources.Identifier;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 
 /** Alles, was sich zwischen den Minecraft-Versionen unterscheidet (diese Datei: 1.21.11). */
@@ -34,11 +37,25 @@ public final class Plattform {
 		Minecraft.getInstance().setScreen(s);
 	}
 
+	/** Ist gerade ein Inventar, eine Kiste, der Chat oder ein Menü offen? */
+	public static boolean bildschirmOffen() {
+		return Minecraft.getInstance().screen != null;
+	}
+
 	public static void chat(LocalPlayer p, Component text) {
 		p.displayClientMessage(text, false);
 	}
 
-	/** Zeichnen im Menü. */
+	/** Zeichnet etwas über das Spielbild, solange man in einer Welt ist. */
+	public interface Hud {
+		void zeichnen(Zeichner z, int breite, int hoehe);
+	}
+
+	public static void hudAnmelden(String name, Hud hud) {
+		HudElementRegistry.addLast(Identifier.fromNamespaceAndPath("antiazb", name), (g, zeit) -> hud.zeichnen(new Zeichner(g), g.guiWidth(), g.guiHeight()));
+	}
+
+	/** Zeichnen im Menü und über dem Spielbild. */
 	public static final class Zeichner {
 		private final GuiGraphics g;
 
@@ -55,6 +72,16 @@ public final class Plattform {
 		public void itemDecorations(Font f, ItemStack st, int x, int y, String text) { g.renderItemDecorations(f, st, x, y, text); }
 		public void enableScissor(int x0, int y0, int x1, int y1) { g.enableScissor(x0, y0, x1, y1); }
 		public void disableScissor() { g.disableScissor(); }
+		public void zeile(Font f, FormattedCharSequence s, int x, int y, int farbe) { g.drawString(f, s, x, y, farbe); }
+
+		/** Alles bis {@link #zurueck()} wird um den Faktor vergrößert, mit 0/0 an der Stelle x/y. */
+		public void vergroessern(float x, float y, float faktor) {
+			g.pose().pushMatrix();
+			g.pose().translate(x, y);
+			g.pose().scale(faktor, faktor);
+		}
+
+		public void zurueck() { g.pose().popMatrix(); }
 	}
 
 	/** Bildschirm, der versionsunabhängig zeichnet. */

@@ -38,7 +38,7 @@ public class AntiAzbMod implements ClientModInitializer {
 		ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> client.execute(SchichtManager::weltBetreten));
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(SchichtManager::weltVerlassen));
 
-		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> SchichtManager.blockAbgebaut());
+		ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> SchichtManager.blockAbgebaut(level, pos));
 		UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
 			if (level.isClientSide()) {
 				ItemStack stack = player.getItemInHand(hand);
@@ -50,6 +50,7 @@ public class AntiAzbMod implements ClientModInitializer {
 		});
 
 		ClientCommandRegistrationCallback.EVENT.register(AntiAzbMod::befehle);
+		Plattform.hudAnmelden("announcement", Announcement::zeichnen);
 		LOG.info("Anti AZB geladen");
 	}
 

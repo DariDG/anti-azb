@@ -53,6 +53,10 @@ public final class Daten {
 		public String hauptServer = "";
 		/** Stundenlohn in Millionen (1.5 = 1,5 Mio pro Stunde). */
 		public double stundenlohn = 0;
+		/** true = Bezahlung pro platziertem Block statt pro Stunde. */
+		public boolean proBlock = false;
+		/** Preis pro platziertem Block (voller Betrag, nicht Mio). Schlüssel siehe {@link Blockpreise}. */
+		public Map<String, Double> blockPreise = new LinkedHashMap<>();
 		/** Item-IDs, die zusätzlich zu den Standard-Items ins Inventar dürfen (z. B. minecraft:oak_planks). */
 		public List<String> erlaubteItems = new ArrayList<>();
 
@@ -104,6 +108,15 @@ public final class Daten {
 		public Map<String, Integer> gesetztNachArt = new LinkedHashMap<>();
 		public List<String> letzteBloecke = new ArrayList<>();
 
+		/** Mit Blocklohn verdient (voller Betrag), insgesamt und je Preis-Schlüssel. */
+		public double blockGeld;
+		public Map<String, Integer> bezahltAnzahl = new LinkedHashMap<>();
+		public Map<String, Double> bezahltGeld = new LinkedHashMap<>();
+		/** Stundenlohn (Mio) aus Abschnitten vor einem Wechsel auf Blocklohn. */
+		public double festLohn;
+		/** Netto-Zeit, ab der der Stundenlohn zählt (nach einem Wechsel zurück). */
+		public long stundenAbMs;
+
 		public long zielMs;
 		public boolean zielErreicht;
 
@@ -135,6 +148,7 @@ public final class Daten {
 		public int bloeckeAbgebaut;
 		public int bloeckeGesetzt;
 		public double stundenlohn;
+		public boolean proBlock;
 		public int abzugStunden;
 		public double auszahlung;
 	}
