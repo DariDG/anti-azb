@@ -141,7 +141,7 @@ final class Discord {
 		String[] namen = {"arbeitszeit", "bloecke", "inventar", PANEL};
 		String[] themen = {"Arbeitszeit, Pausen, AFK, Server-Wechsel, Verwarnungen und Lohn",
 				"Block-Bericht: letzte Blöcke und Blöcke pro Stunde",
-				"Inventar-Berichte und verdächtige Items",
+				"Inventar-Berichte",
 				"Live-Übersicht: was " + s.name + " bekommt, mit Buttons"};
 		for (int i = 0; i < namen.length; i++) {
 			String id = s.kanaele.get(namen[i]);
@@ -431,14 +431,11 @@ final class Discord {
 				zahl("afk", "AFK nach so vielen Sekunden (10–3600)", 10, 3600),
 				zahl("erinnerung", "Pausen-Erinnerung in Minuten (0 = aus)", 0, 1440),
 				zahl("blockbericht", "Block-Bericht alle X Sekunden (30–3600)", 30, 3600),
-				zahl("invbericht", "Inventar-Bericht alle X Minuten (0 = nur Start/Stop/Flags)", 0, 1440),
+				zahl("invbericht", "Inventar-Bericht alle X Minuten (0 = nur Start/Stop)", 0, 1440),
 				zahl("teleport", "Teleport ab so vielen Blöcken = Arbeitszeitbetrug (0 = aus)", 0, 1000000),
 				zahl("rueckkehr", "Zeit läuft wieder in diesem Umkreis um den Arbeitspunkt", 10, 10000)));
 		l.add(befehl("arbeitspunkt", "Arbeitspunkt auf die aktuelle Position des Spielers setzen"));
-		l.add(befehl("erlaubt", "Erlaubte Items anzeigen"));
 		l.add(befehl("trennen", "Spieler trennen: Schlüssel wird ungültig, er kann im Spiel wieder alles selbst einstellen"));
-		l.add(befehl("erlauben", "Item erlauben", option(3, "item", "Item-ID, z. B. minecraft:oak_planks", true)));
-		l.add(befehl("verbieten", "Item verbieten", option(3, "item", "Item-ID, z. B. minecraft:diamond", true)));
 		l.add(befehl("hauptserver", "Arbeits-Server setzen", option(3, "adresse", "Server-Adresse", true)));
 		JsonObject text = option(3, "text", "Text, höchstens 200 Zeichen", true);
 		text.addProperty("max_length", 200);

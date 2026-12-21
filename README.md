@@ -78,7 +78,7 @@ In Discord `/schluessel spieler:<Minecraft-Name>` eingeben. Der Server legt die 
 | `/spieler` | alle Spieler mit Online-Status |
 | `/status`, `/auszahlen`, `/inventar` | Stand, Lohn auszahlen, Inventar senden |
 | `/einstellungen lohn:1,5 afk:120 hauptserver:server.net` | Einstellungen ändern (ohne Optionen: anzeigen) |
-| `/lohn`, `/erlauben`, `/verbieten`, `/erlaubt`, `/hauptserver` | einzelne Einstellungen |
+| `/lohn`, `/hauptserver` | einzelne Einstellungen |
 | `/verwarnen`, `/verwarnungen-reset`, `/pause`, `/weiter`, `/stop`, `/nachricht` | Spieler steuern |
 | `/einstellungen teleport:2000 rueckkehr:100` | Teleport-Erkennung einstellen (0 = aus) |
 | `/lohnart`, `/blockpreis`, `/blockpreise` | Stundenlohn oder Blocklohn, Preis pro platziertem Block (geht auch im Admin-Panel) |

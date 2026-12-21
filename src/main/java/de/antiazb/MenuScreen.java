@@ -14,7 +14,6 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -108,20 +107,12 @@ public class MenuScreen extends Plattform.BasisScreen {
 			feld("AFK nach (Sekunden)", String.valueOf(c.afkSekunden), "10–3600", 5);
 			feld("Pausen-Erinnerung (Min.)", String.valueOf(c.pausenErinnerungMinuten), "0 = aus", 5);
 			feld("Block-Bericht (Sekunden)", String.valueOf(c.blockBerichtSekunden), "30–3600", 5);
-			feld("Inventar-Bericht (Min.)", String.valueOf(c.inventarBerichtMinuten), "0 = nur Start/Stop/Flags", 5);
+			feld("Inventar-Bericht (Min.)", String.valueOf(c.inventarBerichtMinuten), "0 = nur Start/Stop", 5);
 			int y = zeileY(felder.size()) + 6;
 			addRenderableWidget(Button.builder(Component.literal("Speichern"), b -> meldung = SchichtManager.optionenSpeichern(
 					felder.get(0).getValue(), felder.get(1).getValue(), felder.get(2).getValue(),
 					felder.get(3).getValue(), felder.get(4).getValue(), felder.get(5).getValue()))
 					.bounds(x0() + 10, y, 120, 20).build());
-			addRenderableWidget(Button.builder(Component.literal("Item in Hand erlauben"), b -> {
-				SchichtManager.handErlauben(true);
-				meldung = "§7Siehe Chat.";
-			}).bounds(x0() + 140, y, 120, 20).build());
-			addRenderableWidget(Button.builder(Component.literal("Item in Hand verbieten"), b -> {
-				SchichtManager.handErlauben(false);
-				meldung = "§7Siehe Chat.";
-			}).bounds(x0() + 270, y, 120, 20).build());
 		}
 	}
 
@@ -167,7 +158,7 @@ public class MenuScreen extends Plattform.BasisScreen {
 			for (String zeile : new String[]{
 					"§7Adresse, Schlüssel und alle Optionen sind jetzt gesperrt.",
 					"§7Admins stellen alles in Discord ein: /einstellungen, /lohn,",
-					"§7/erlauben, /verbieten, /hauptserver.",
+					"§7/lohnart, /blockpreis, /hauptserver.",
 					"§7Trennen kann nur ein Admin mit /trennen."}) {
 				g.text(font, zeile, x0 + 10, y, GRAU);
 				y += 11;
@@ -192,7 +183,7 @@ public class MenuScreen extends Plattform.BasisScreen {
 				g.text(font, "§7Ohne Schlüssel kannst du keine Schicht starten.", x0 + 10, y, GRAU);
 				y += 11;
 			} else {
-				g.text(font, "§7Änderungen an Lohn, Hauptserver und Items werden in Discord gemeldet.", x0 + 10, y, GRAU);
+				g.text(font, "§7Änderungen an Lohn und Hauptserver werden in Discord gemeldet.", x0 + 10, y, GRAU);
 				y += 11;
 			}
 			if (!meldung.isEmpty()) g.text(font, meldung, x0 + 10, y + 4, WEISS);
@@ -203,7 +194,7 @@ public class MenuScreen extends Plattform.BasisScreen {
 		List<Zeile> zeilen = switch (tab) {
 			case 1 -> lohnTab();
 			case 2 -> blockTab();
-			case 3 -> inventarTab(g, x0, y0);
+			case 3 -> inventarTab();
 			case 4 -> verlaufTab();
 			case TAB_OPTIONEN -> optionenGesperrtTab();
 			default -> uebersichtTab();
@@ -286,7 +277,6 @@ public class MenuScreen extends Plattform.BasisScreen {
 		if (s != null) {
 			z.add(new Zeile("Verwarnungen (Schicht)", String.valueOf(s.verwarnungen), s.verwarnungen > 0 ? ROT : WEISS));
 			z.add(new Zeile("Gerade auf fremdem Server", s.fremdServerBesucht ? "Ja: " + s.fremdServer : "Nein", s.fremdServerBesucht ? ROT : GRUEN));
-			z.add(new Zeile("Verdächtige Items (Schicht)", s.verdaechtigeFlags + "× geflaggt", s.verdaechtigeFlags > 0 ? ROT : GRUEN));
 		}
 		z.add(new Zeile("Lohnabzüge gesamt", st.abzugStundenGesamt + " h", st.abzugStundenGesamt > 0 ? ROT : WEISS));
 		if (c.proBlock) {
@@ -326,38 +316,13 @@ public class MenuScreen extends Plattform.BasisScreen {
 		return z;
 	}
 
-	private List<Zeile> inventarTab(Zeichner g, int x0, int y0) {
+	private List<Zeile> inventarTab() {
 		List<Zeile> z = new ArrayList<>();
-		Einstellungen c = SchichtManager.einstellungen();
 		LocalPlayer p = minecraft.player;
-		z.add(titel("Nicht erlaubte Items im Inventar"));
-		Map<Item, Integer> v = p == null ? Map.of() : Inventar.verdaechtig(p.getInventory(), c.erlaubteItems);
-		if (v.isEmpty()) {
-			z.add(new Zeile("✔ Nichts Verdächtiges", null, GRUEN));
-		} else {
-			// Item-Symbole in einer Reihe, darunter Platz lassen
-			int x = x0 + 10;
-			for (Map.Entry<Item, Integer> e : v.entrySet()) {
-				if (x > x0 + 350) break;
-				ItemStack st = new ItemStack(e.getKey(), Math.min(e.getValue(), 99));
-				g.item(st, x, y0 + 21);
-				g.itemDecorations(font, st, x, y0 + 21, e.getValue() > 99 ? "99+" : null);
-				x += 20;
-			}
-			z.add(new Zeile("", null, 0));
-			z.add(new Zeile("", null, 0));
-			z.add(new Zeile("", null, 0));
-			for (Map.Entry<Item, Integer> e : v.entrySet()) z.add(new Zeile("⚠ " + Inventar.name(e.getKey()), "×" + e.getValue(), ROT));
-		}
-		z.add(leer());
-		z.add(titel("Erlaubt"));
-		z.add(new Zeile("Immer: Rüstung, Waffen, Werkzeug, Speere, Essen, Tränke,", null, GRAU));
-		z.add(new Zeile("Pfeile, Enderperlen, Wind Charges, Totems, Schild, Elytra", null, GRAU));
-		z.add(new Zeile("Zusätzlich (" + c.erlaubteItems.size() + "):", null, WEISS));
-		for (String name : SchichtManager.erlaubteNamen().split(", ")) z.add(new Zeile("  • " + name, null, AQUA));
-		z.add(leer());
-		z.add(new Zeile(SchichtManager.gesperrt() ? "Ändern: Admins in Discord mit /erlauben · /verbieten"
-				: "Ändern: /arbeit erlauben hand · /arbeit verbieten hand", null, GRAU));
+		z.add(titel("Inventar"));
+		List<Map.Entry<Item, Integer>> items = p == null ? List.of() : Inventar.zaehlen(p.getInventory());
+		if (items.isEmpty()) z.add(new Zeile("Inventar ist leer.", null, GRAU));
+		for (Map.Entry<Item, Integer> e : items) z.add(new Zeile(Inventar.name(e.getKey()), "×" + e.getValue(), WEISS));
 		return z;
 	}
 
@@ -370,10 +335,9 @@ public class MenuScreen extends Plattform.BasisScreen {
 		z.add(new Zeile("AFK nach", c.afkSekunden + " s", WEISS));
 		z.add(new Zeile("Pausen-Erinnerung", c.pausenErinnerungMinuten == 0 ? "aus" : c.pausenErinnerungMinuten + " min", WEISS));
 		z.add(new Zeile("Block-Bericht", "alle " + c.blockBerichtSekunden + " s", WEISS));
-		z.add(new Zeile("Inventar-Bericht", c.inventarBerichtMinuten == 0 ? "nur Start/Stop/Flags" : "alle " + c.inventarBerichtMinuten + " min", WEISS));
+		z.add(new Zeile("Inventar-Bericht", c.inventarBerichtMinuten == 0 ? "nur Start/Stop" : "alle " + c.inventarBerichtMinuten + " min", WEISS));
 		z.add(new Zeile("Teleport-Erkennung", c.teleportBloecke == 0 ? "aus" : "ab " + c.teleportBloecke + " Blöcken", WEISS));
 		z.add(new Zeile("Arbeitspunkt", SchichtManager.arbeitspunkt(), WEISS));
-		z.add(new Zeile("Erlaubte Items", String.valueOf(c.erlaubteItems.size()), WEISS));
 		z.add(leer());
 		z.add(new Zeile("Ändern geht nur in Discord mit /einstellungen.", null, GRAU));
 		return z;

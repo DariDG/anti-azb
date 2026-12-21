@@ -15,7 +15,6 @@ import net.fabricmc.fabric.api.event.client.player.ClientPlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
 import net.minecraft.ChatFormatting;
 import net.minecraft.commands.CommandBuildContext;
-import net.minecraft.commands.arguments.item.ItemArgument;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
@@ -75,15 +74,6 @@ public class AntiAzbMod implements ClientModInitializer {
 				})))
 				.then(literal("hauptserver").then(argument("adresse", StringArgumentType.greedyString())
 						.executes(c -> ok(() -> SchichtManager.hauptServerSetzen(StringArgumentType.getString(c, "adresse"))))))
-				.then(literal("erlauben")
-						.then(literal("hand").executes(c -> ok(() -> SchichtManager.handErlauben(true))))
-						.then(argument("item", ItemArgument.item(ctx))
-								.executes(c -> ok(() -> SchichtManager.itemErlauben(Plattform.item(ItemArgument.getItem(c, "item")), true)))))
-				.then(literal("verbieten")
-						.then(literal("hand").executes(c -> ok(() -> SchichtManager.handErlauben(false))))
-						.then(argument("item", ItemArgument.item(ctx))
-								.executes(c -> ok(() -> SchichtManager.itemErlauben(Plattform.item(ItemArgument.getItem(c, "item")), false)))))
-				.then(literal("erlaubt").executes(c -> ok(SchichtManager::erlaubteZeigen)))
 				.then(literal("ziel")
 						.then(literal("aus").executes(c -> ok(() -> SchichtManager.ziel(0))))
 						.then(argument("dauer", StringArgumentType.greedyString()).executes(c -> {
@@ -126,7 +116,6 @@ public class AntiAzbMod implements ClientModInitializer {
 		SchichtManager.chat("/arbeit start · stop · status · /pause · /weiter", w);
 		SchichtManager.chat("/arbeit webhook | blockwebhook | invwebhook <url|test|entfernen>", w);
 		SchichtManager.chat("/arbeit lohn <Mio, z. B. 1,5> · hauptserver <adresse|hier>", w);
-		SchichtManager.chat("/arbeit erlauben <item|hand> · verbieten <item|hand> · erlaubt", w);
 		SchichtManager.chat("/arbeit ziel <2h|90m|aus> · afk <sek> · erinnerung <min>", w);
 		SchichtManager.chat("/arbeit blockintervall <sek> · invintervall <min>", w);
 		return 1;

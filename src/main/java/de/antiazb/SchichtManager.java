@@ -14,8 +14,6 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
-import net.minecraft.world.item.Item;
-import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
@@ -68,9 +66,6 @@ public final class SchichtManager {
 	private static boolean joinOffen;
 	private static String letzteHauptPos = "unbekannt";
 
-	// Inventar: verdächtige Items beim letzten Check (null = neu einlesen ohne Flag)
-	private static Map<Item, Integer> invVorher;
-
 	private static boolean menuOeffnen;
 	private static int panelTicks;
 
@@ -98,10 +93,10 @@ public final class SchichtManager {
 		s = Speicher.laden(SCHICHT, Schicht.class, null);
 		Speicher.speichern(CONFIG, cfg);
 
-		// Lohn, Hauptserver oder erlaubte Items wurden direkt in der Datei geändert?
+		// Lohn oder Hauptserver wurden direkt in der Datei geändert?
 		String stand = stand();
 		// Nur vergleichen, wenn der alte Stand schon im aktuellen Format ist (sonst Fehlalarm nach Updates).
-		if (statistik.gemeldeterStand != null && statistik.gemeldeterStand.startsWith("v2|") && !statistik.gemeldeterStand.equals(stand)) {
+		if (statistik.gemeldeterStand != null && statistik.gemeldeterStand.startsWith("v3|") && !statistik.gemeldeterStand.equals(stand)) {
 			an(Discord.nachricht("🚩 Einstellungen außerhalb der Mod geändert",
 					"Bei **" + spieler() + "** wurde die Config-Datei von Hand bearbeitet.", Discord.ROT)
 					.feld("Vorher", kurz(statistik.gemeldeterStand.substring(3)), false)
@@ -171,7 +166,6 @@ public final class SchichtManager {
 		s.zuletztGesehen = jetzt;
 		arbeitAufnehmen(jetzt);
 		bezahlteOrte.clear();
-		invVorher = null;
 
 		// Hauptserver beim ersten Start automatisch festlegen.
 		if (cfg.hauptServer.isEmpty() && istMehrspieler(aktuellerServer)) {
@@ -317,8 +311,7 @@ public final class SchichtManager {
 				.feld("Blöcke", s.bloeckeAbgebaut + " abgebaut · " + s.bloeckeGesetzt + " gesetzt · "
 						+ proStunde(s.bloeckeGesetzt, netto) + " /h", false);
 		if (!s.gesetztNachArt.isEmpty()) n.feld("Meiste gesetzte Blöcke", artenListe(netto, 5), false);
-		n.feld("Verwarnungen", s.verwarnungen + " in dieser Schicht · " + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + " offen", true)
-				.feld("Verdächtige Items", s.verdaechtigeFlags + "× geflaggt", true);
+		n.feld("Verwarnungen", s.verwarnungen + " in dieser Schicht · " + statistik.warnungen + "/" + WARNUNGEN_BIS_ABZUG + " offen", true);
 		if (!s.bezahltAnzahl.isEmpty()) n.feld("Bezahlte Blöcke", bezahltListe(netto), false);
 		if (mitLohn) {
 			n.feld("Verdienst", geld(lohn[0]) + " (" + lohnText() + ")", true)
@@ -391,7 +384,7 @@ public final class SchichtManager {
 		String text = switch (h) {
 			case HAUPT -> "Hier werden Arbeitszeit, Server-Wechsel, Verwarnungen und Lohn von **" + spieler() + "** dokumentiert.";
 			case BLOCK -> "Hier kommt während der Arbeit alle " + cfg.blockBerichtSekunden + " s der Block-Bericht von **" + spieler() + "** an.";
-			case INVENTAR -> "Hier kommen Inventar-Berichte und verdächtige Items von **" + spieler() + "** an.";
+			case INVENTAR -> "Hier kommen Inventar-Berichte von **" + spieler() + "** an.";
 		};
 		Discord.nachricht("✅ " + h.anzeige + " verbunden", text, Discord.GRUEN).senden(cfg.url(h), spieler(), SchichtManager::discordFehler);
 	}
@@ -531,50 +524,6 @@ public final class SchichtManager {
 		return "Hauptserver: " + neu;
 	}
 
-	public static void itemErlauben(Item item, boolean erlauben) {
-		if (gesperrtMelden()) return;
-		itemErlauben(item, erlauben, null);
-	}
-
-	public static String itemErlauben(Item item, boolean erlauben, String admin) {
-		String id = Inventar.id(item);
-		String name = Inventar.name(item);
-		if (erlauben && Inventar.istStandard(new ItemStack(item))) {
-			chat(name + " ist sowieso erlaubt (Standard-Item).", ChatFormatting.GRAY);
-			return name + " ist sowieso erlaubt (Standard-Item).";
-		}
-		if (erlauben == cfg.erlaubteItems.contains(id)) {
-			chat(name + (erlauben ? " ist schon erlaubt." : " ist nicht in der Liste."), ChatFormatting.GRAY);
-			return name + (erlauben ? " ist schon erlaubt." : " ist nicht in der Liste.");
-		}
-		if (erlauben) cfg.erlaubteItems.add(id);
-		else cfg.erlaubteItems.remove(id);
-		Speicher.speichern(CONFIG, cfg);
-		standMerken();
-		invVorher = null;
-		chat(name + (erlauben ? " ist jetzt erlaubt." : " ist nicht mehr erlaubt."), erlauben ? ChatFormatting.GREEN : ChatFormatting.YELLOW);
-		an(Discord.nachricht(admin != null ? "🛠️ Erlaubte Items vom Admin geändert" : "🚩 Erlaubte Items geändert",
-				"**" + wer(admin) + "** hat **" + name + "** (`" + id + "`) " + (erlauben ? "erlaubt" : "verboten") + ".",
-				admin != null ? Discord.BLAU : Discord.ORANGE)
-				.feld("Erlaubt (" + cfg.erlaubteItems.size() + ")", kurz(erlaubteNamen()), false), Hook.HAUPT);
-		return name + (erlauben ? " ist jetzt erlaubt." : " ist jetzt verboten.");
-	}
-
-	public static void handErlauben(boolean erlauben) {
-		if (gesperrtMelden()) return;
-		LocalPlayer p = Minecraft.getInstance().player;
-		if (p == null || p.getMainHandItem().isEmpty()) {
-			chat("Nimm das Item in die Hand.", ChatFormatting.RED);
-			return;
-		}
-		itemErlauben(p.getMainHandItem().getItem(), erlauben);
-	}
-
-	public static void erlaubteZeigen() {
-		chat("Immer erlaubt: Rüstung, Waffen, Werkzeug, Speere, Essen, Tränke, Pfeile, Enderperlen, Wind Charges, Totems, Schild, Elytra.", ChatFormatting.GRAY);
-		chat("Zusätzlich erlaubt: " + (cfg.erlaubteItems.isEmpty() ? "nichts" : erlaubteNamen()), ChatFormatting.WHITE);
-	}
-
 	public static void afkGrenze(int sek) {
 		if (gesperrtMelden()) return;
 		cfg.afkSekunden = sek;
@@ -636,8 +585,6 @@ public final class SchichtManager {
 		if (ticks % 20 == 0) s.zuletztGesehen = jetzt;
 		if (ticks % 600 == 0) speichernSchicht();
 
-		// Inventar auch in der Pause prüfen, aber nur auf dem Arbeits-Server.
-		if (p != null && ticks % 20 == 0 && (cfg.hauptServer.isEmpty() || istHaupt(aktuellerServer))) inventarPruefen(p);
 
 		if (s.status != Status.LAEUFT || p == null || mc.level == null) return;
 
@@ -719,14 +666,12 @@ public final class SchichtManager {
 		aktuellerServer = serverAdresse(mc);
 		joinOffen = true;
 		hatPosition = false;
-		invVorher = null;
 	}
 
 	public static void weltVerlassen() {
 		offen.clear();
 		hatPosition = false;
 		joinOffen = false;
-		invVorher = null;
 		if (s != null && s.status == Status.LAEUFT) pause("Welt/Server verlassen (" + anzeigeServer(aktuellerServer) + ")", true);
 		aktuellerServer = "";
 	}
@@ -827,41 +772,10 @@ public final class SchichtManager {
 
 	// ================================================================== Inventar
 
-	private static void inventarPruefen(LocalPlayer p) {
-		Map<Item, Integer> jetzt = Inventar.verdaechtig(p.getInventory(), cfg.erlaubteItems);
-		Map<Item, Integer> vorher = invVorher;
-		invVorher = jetzt;
-		if (vorher == null) return;
-
-		StringBuilder neu = new StringBuilder();
-		for (Map.Entry<Item, Integer> e : jetzt.entrySet()) {
-			int plus = e.getValue() - vorher.getOrDefault(e.getKey(), 0);
-			if (plus > 0) {
-				neu.append("+").append(plus).append("× **").append(Inventar.name(e.getKey())).append("** (jetzt ").append(e.getValue()).append(")\n");
-			}
-		}
-		if (neu.isEmpty()) return;
-
-		s.verdaechtigeFlags++;
-		speichernSchicht();
-		chat("⚠ Nicht erlaubte Items im Inventar erkannt. Das wurde gemeldet.", ChatFormatting.RED);
-		Hook ziel = kanalAktiv(Hook.INVENTAR) ? Hook.INVENTAR : Hook.HAUPT;
-		an(Discord.nachricht("🚩 Verdächtige Items",
-				"Bei **" + spieler() + "** sind Items aufgetaucht, die nicht erlaubt sind:\n" + neu, Discord.ROT)
-				.feld("Koordinaten", position(p), true)
-				.feld("Server", anzeigeServer(aktuellerServer), true)
-				.feld("Status", zustand(), true), ziel);
-		inventarBericht(p, "nach Flag");
-	}
-
 	private static void inventarBericht(LocalPlayer p, String anlass) {
 		if (!kanalAktiv(Hook.INVENTAR)) return;
 		letzterInvBericht = jetzt();
-		int verdaechtig = 0;
-		for (int n : Inventar.verdaechtig(p.getInventory(), cfg.erlaubteItems).values()) verdaechtig += n;
-		an(Discord.nachricht("🎒 Inventar (" + anlass + ")", Inventar.liste(p.getInventory(), cfg.erlaubteItems),
-				verdaechtig > 0 ? Discord.ROT : Discord.BLAU)
-				.feld("Nicht erlaubt", verdaechtig > 0 ? "🚩 " + verdaechtig + " Items" : "✅ nichts", true)
+		an(Discord.nachricht("🎒 Inventar (" + anlass + ")", Inventar.liste(p.getInventory()), Discord.BLAU)
 				.feld("Koordinaten", position(p), true)
 				.feld("Server", anzeigeServer(aktuellerServer), true), Hook.INVENTAR);
 	}
@@ -1252,15 +1166,6 @@ public final class SchichtManager {
 		}
 	}
 
-	public static String erlaubteNamen() {
-		List<String> namen = new ArrayList<>();
-		for (String id : cfg.erlaubteItems) {
-			Item item = Inventar.itemAusId(id);
-			namen.add(item != null ? Inventar.name(item) : id);
-		}
-		return namen.isEmpty() ? "nichts" : String.join(", ", namen);
-	}
-
 	private static String bewertung(int prozent) {
 		if (prozent >= 90) return "🔥";
 		if (prozent >= 75) return "👍";
@@ -1328,14 +1233,8 @@ public final class SchichtManager {
 			};
 			case "blockpreis" -> blockpreisSetzen(o.getOrDefault("block", ""), o.getOrDefault("preis", ""), admin);
 			case "blockpreise" -> blockpreisListe();
-			case "erlauben", "verbieten" -> {
-				Item item = Inventar.itemAusId(o.getOrDefault("item", "").trim().toLowerCase(Locale.ROOT));
-				yield item == null ? "Unbekannte Item-ID. Beispiel: minecraft:oak_planks" : itemErlauben(item, befehl.equals("erlauben"), admin);
-			}
 			case "hauptserver" -> hauptServerSetzen(o.getOrDefault("adresse", ""), admin);
 			case "einstellungen" -> einstellungenPerDiscord(o, admin);
-			case "erlaubt" -> "**Immer erlaubt:** Rüstung, Waffen, Werkzeug, Speere, Essen, Tränke, Pfeile, Enderperlen, Wind Charges, Totems, Schild, Elytra\n"
-					+ "**Zusätzlich erlaubt (" + cfg.erlaubteItems.size() + "):** " + kurz(erlaubteNamen());
 			case "trennen" -> {
 				an(Discord.nachricht("🔌 Getrennt", "**Admin " + admin + "** hat **" + spieler()
 						+ "** getrennt. Der Schlüssel ist ungültig, der Spieler kann die Optionen wieder selbst einstellen.", Discord.ORANGE), Hook.HAUPT);
@@ -1430,8 +1329,7 @@ public final class SchichtManager {
 				.feld("💰 Offen zu zahlen", "**" + geld(offenerLohn()) + "**", true)
 				.feld("Ausgezahlt insgesamt", geld(statistik.ausgezahltGesamt), true)
 				.feld("Verwarnungen", statistik.warnungen + " / " + WARNUNGEN_BIS_ABZUG, true)
-				.feld("Lohnabzüge insgesamt", statistik.abzugStundenGesamt + " h", true)
-				.feld("Verdächtige Items (Schicht)", s == null ? "–" : s.verdaechtigeFlags + "×", true);
+				.feld("Lohnabzüge insgesamt", statistik.abzugStundenGesamt + " h", true);
 		if (s != null) {
 			n.feld("🧱 Gesetzt pro Stunde", "**Alle Blöcke**: " + s.bloeckeGesetzt + " gesetzt · " + proStunde(s.bloeckeGesetzt, netto(j)) + " /h\n"
 					+ artenListe(netto(j), 10), false);
@@ -1531,7 +1429,7 @@ public final class SchichtManager {
 		}
 		if (werte[3] >= 0) {
 			cfg.inventarBerichtMinuten = werte[3];
-			aenderungen.add("Inventar-Bericht " + (werte[3] == 0 ? "nur bei Start/Stop/Flags" : "alle " + werte[3] + " min"));
+			aenderungen.add("Inventar-Bericht " + (werte[3] == 0 ? "nur bei Start/Stop" : "alle " + werte[3] + " min"));
 		}
 		if (werte[4] >= 0) {
 			cfg.teleportBloecke = werte[4];
@@ -1564,10 +1462,9 @@ public final class SchichtManager {
 				+ "AFK nach: **" + cfg.afkSekunden + " s** · Pausen-Erinnerung: **"
 				+ (cfg.pausenErinnerungMinuten == 0 ? "aus" : cfg.pausenErinnerungMinuten + " min") + "**\n"
 				+ "Block-Bericht: **" + cfg.blockBerichtSekunden + " s** · Inventar-Bericht: **"
-				+ (cfg.inventarBerichtMinuten == 0 ? "nur Start/Stop/Flags" : cfg.inventarBerichtMinuten + " min") + "**\n"
+				+ (cfg.inventarBerichtMinuten == 0 ? "nur Start/Stop" : cfg.inventarBerichtMinuten + " min") + "**\n"
 				+ "Teleport-Erkennung: **" + (cfg.teleportBloecke == 0 ? "aus" : "ab " + cfg.teleportBloecke + " Blöcken") + "** · Zurück im Umkreis: **"
 				+ cfg.rueckkehrBloecke + " Blöcke**\n"
-				+ "Erlaubte Items: " + cfg.erlaubteItems.size() + " (siehe /erlaubt)\n"
 				+ "Ändern z. B.: `/einstellungen lohn:1,5 afk:120`";
 	}
 
@@ -1580,7 +1477,7 @@ public final class SchichtManager {
 
 	private static boolean gesperrtMelden() {
 		if (!gesperrt()) return false;
-		chat("Gesperrt: Das stellen Admins in Discord ein (/einstellungen, /erlauben, /lohn).", ChatFormatting.RED);
+		chat("Gesperrt: Das stellen Admins in Discord ein (/einstellungen, /lohn).", ChatFormatting.RED);
 		return true;
 	}
 
@@ -1589,7 +1486,7 @@ public final class SchichtManager {
 		if (neuGekoppelt) {
 			chat("Mit Discord-Server \"" + server + "\" gekoppelt. Deine Optionen stellen ab jetzt Admins in Discord ein.", ChatFormatting.AQUA);
 			an(Discord.nachricht("🔗 Gekoppelt", "**" + spieler() + "** ist jetzt mit diesem Server gekoppelt. "
-					+ "Einstellungen gehen nur noch hier: `/einstellungen`, `/lohn`, `/erlauben`, `/verbieten`, `/hauptserver`.", Discord.GRUEN)
+					+ "Einstellungen gehen nur noch hier: `/einstellungen`, `/lohn`, `/hauptserver`.", Discord.GRUEN)
 					.feld("Aktuell", einstellungenText().replace("**Einstellungen von " + spieler() + "**\n", ""), false), Hook.HAUPT);
 		}
 		if (tokenGewechselt) {
@@ -1676,14 +1573,11 @@ public final class SchichtManager {
 
 	// ================================================================== intern
 
-	/** Vergleichs-Stand (Format v2, unabhängig von der Anzeige). */
+	/** Vergleichs-Stand (Format v3, unabhängig von der Anzeige). */
 	private static String stand() {
-		List<String> items = new ArrayList<>(cfg.erlaubteItems);
-		items.sort(null);
-		return "v2|Lohn: " + cfg.stundenlohn + " Mio · Hauptserver: " + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer)
+		return "v3|Lohn: " + cfg.stundenlohn + " Mio · Hauptserver: " + (cfg.hauptServer.isEmpty() ? "–" : cfg.hauptServer)
 				+ (cfg.proBlock ? " · Lohnart: pro Block" : "")
-				+ (cfg.blockPreise.isEmpty() ? "" : " · Blockpreise: " + new TreeMap<>(cfg.blockPreise))
-				+ " · Erlaubte Items: " + (items.isEmpty() ? "–" : String.join(", ", items));
+				+ (cfg.blockPreise.isEmpty() ? "" : " · Blockpreise: " + new TreeMap<>(cfg.blockPreise));
 	}
 
 	private static void standMerken() {

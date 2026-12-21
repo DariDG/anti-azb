@@ -32,10 +32,6 @@ public final class Plattform {
 		return ClientCommands.argument(name, typ);
 	}
 
-	public static net.minecraft.world.item.Item item(net.minecraft.commands.arguments.item.ItemInput in) {
-		return in.item().value();
-	}
-
 	public static void bildschirm(Screen s) {
 		Minecraft.getInstance().gui.setScreen(s);
 	}

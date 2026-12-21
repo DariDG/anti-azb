@@ -28,7 +28,7 @@ public final class Daten {
 		public String webhookUrl = "";
 		/** Block-Bericht. */
 		public String blockWebhookUrl = "";
-		/** Inventar-Berichte und verdächtige Items. */
+		/** Inventar-Berichte. */
 		public String inventarWebhookUrl = "";
 
 		/** Adresse des Anti-AZB-Servers des Admins, z. B. http://123.45.67.89:8080. */
@@ -42,7 +42,7 @@ public final class Daten {
 		public int afkSekunden = 60;
 		public int pausenErinnerungMinuten = 120;
 		public int blockBerichtSekunden = 60;
-		/** Abstand der Inventar-Berichte in Minuten (0 = nur bei Start/Stop und Flags). */
+		/** Abstand der Inventar-Berichte in Minuten (0 = nur bei Start/Stop). */
 		public int inventarBerichtMinuten = 5;
 		/** Sprung um mehr Blöcke auf einmal = weggeteleportiert (0 = aus). */
 		public int teleportBloecke = 2000;
@@ -57,8 +57,6 @@ public final class Daten {
 		public boolean proBlock = false;
 		/** Preis pro platziertem Block (voller Betrag, nicht Mio). Schlüssel siehe {@link Blockpreise}. */
 		public Map<String, Double> blockPreise = new LinkedHashMap<>();
-		/** Item-IDs, die zusätzlich zu den Standard-Items ins Inventar dürfen (z. B. minecraft:oak_planks). */
-		public List<String> erlaubteItems = new ArrayList<>();
 
 		public String url(Hook h) {
 			return switch (h) {
@@ -130,7 +128,6 @@ public final class Daten {
 		public int verwarnungen;
 		/** Abgezogene Stunden Lohn in dieser Schicht. */
 		public int abzugStunden;
-		public int verdaechtigeFlags;
 		/** In dieser Schicht schon als ausgezahlt markierter Betrag. */
 		public double ausgezahltEuro;
 
@@ -173,7 +170,7 @@ public final class Daten {
 		/** Noch nicht ausgezahlter Lohn aus beendeten Schichten. */
 		public double offenEuro;
 		public double ausgezahltGesamt;
-		/** Zuletzt gemeldeter Stand von Lohn, Hauptserver und erlaubten Items, um Änderungen an der Datei zu erkennen. */
+		/** Zuletzt gemeldeter Stand von Lohn und Hauptserver, um Änderungen an der Datei zu erkennen. */
 		public String gemeldeterStand;
 	}
 }
