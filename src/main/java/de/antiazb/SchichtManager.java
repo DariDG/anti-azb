@@ -549,7 +549,7 @@ public final class SchichtManager {
 		if (gesperrtMelden()) return;
 		cfg.inventarBerichtMinuten = min;
 		Speicher.speichern(CONFIG, cfg);
-		chat(min > 0 ? "Inventar-Bericht alle " + min + " min." : "Inventar-Bericht nur bei Start, Stop und Flags.", ChatFormatting.GREEN);
+		chat(min > 0 ? "Inventar-Bericht alle " + min + " min." : "Inventar-Bericht nur bei Start und Stop.", ChatFormatting.GREEN);
 	}
 
 	/** Ohne Adresse und Schlüssel vom Admin läuft keine Schicht. */
